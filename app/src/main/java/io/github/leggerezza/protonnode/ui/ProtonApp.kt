@@ -79,6 +79,10 @@ fun ProtonApp(vm: NodeViewModel) {
     var dest by remember { mutableStateOf(Dest.HOME) }
     val wide = Layout.widthClass(LocalConfiguration.current.screenWidthDp) > 0
 
+    // Back means "up", not "quit": from any tab it returns Home; only Home lets the
+    // system handle it (and leave the app).
+    androidx.activity.compose.BackHandler(enabled = dest != Dest.HOME) { dest = Dest.HOME }
+
     val disclaimerAccepted by vm.disclaimerAccepted.collectAsStateWithLifecycle()
 
     // Android 13+ hides notifications (including this app's foreground service

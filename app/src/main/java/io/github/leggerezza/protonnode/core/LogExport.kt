@@ -103,13 +103,19 @@ object LogExport {
      * Saves the report into the public Downloads folder via MediaStore, so no
      * storage permission is needed. Returns the display path on success.
      */
+
+    /** URI of the last successfully saved export, for the "open" link. */
+    var lastSavedUri: android.net.Uri? = null
+        private set
+
     fun saveToDownloads(
         context: Context,
         content: String,
         name: String = fileName(),
     ): String? {
+        var saved: String? = null
         val resolver = context.contentResolver
-        return runCatching {
+        try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values =
                     ContentValues().apply {
@@ -132,15 +138,22 @@ object LogExport {
                 values.clear()
                 values.put(MediaStore.Downloads.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
+                lastSavedUri = uri
+                saved = "Download/" + name
                 "Download/" + name
             } else {
                 // API 26-28: app-specific external dir, no permission required.
                 val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "")
                 dir.mkdirs()
                 val file = File(dir, name).apply { writeText(content) }
-                file.absolutePath
+                lastSavedUri = null
+                saved = file.absolutePath
+                file.absolutePath to null
             }
-        }.getOrNull()
+        } catch (e: Exception) {
+            saved = null
+        }
+        return saved
     }
 
     @Suppress("DEPRECATION")

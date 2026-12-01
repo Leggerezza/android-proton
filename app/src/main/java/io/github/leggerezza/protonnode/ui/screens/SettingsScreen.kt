@@ -80,6 +80,7 @@ fun SettingsScreen(vm: NodeViewModel) {
     if (current == null) {
         SettingsRoot(vm, onOpen = { open = it })
     } else {
+        androidx.activity.compose.BackHandler { open = null }
         SettingsDetail(vm, current, onBack = { open = null })
     }
 }

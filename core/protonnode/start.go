@@ -347,6 +347,12 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 			e.logfOrNil("connect failed: %v", err)
 			run.bumpReconnects()
 			sameServerFailures++
+			// A network that drops UDP cannot be fixed by retrying it: fall back to
+			// Stealth (TCP/TLS) once the first round has failed.
+			if run.cfg.Transport == tunnel.TransportUDP {
+				e.logfOrNil("transport: UDP handshake failed, falling back to Stealth")
+				run.cfg.Transport = tunnel.TransportStealth
+			}
 			continue
 		}
 		sameServerFailures = 0

@@ -4,6 +4,8 @@ package io.github.leggerezza.protonnode.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +52,7 @@ fun LogsScreen(vm: NodeViewModel) {
     val excluded by vm.excludedCountries.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var savedAt by remember { mutableStateOf("") }
+    var savedUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val settings =
         remember(mode, transport, mtu, ipv6, excluded) {
             listOf(
@@ -97,6 +100,7 @@ fun LogsScreen(vm: NodeViewModel) {
             OutlinedButton(onClick = {
                 val report = LogExport.build(context, status, session, settings, logs)
                 savedAt = LogExport.saveToDownloads(context, report) ?: ""
+                savedUri = LogExport.lastSavedUri
             }) { Text(stringResource(R.string.logs_save)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -114,7 +118,31 @@ fun LogsScreen(vm: NodeViewModel) {
             }
         }
         if (savedAt.isNotEmpty()) {
-            Text(stringResource(R.string.logs_saved, savedAt), style = MaterialTheme.typography.labelSmall)
+            Text(
+                stringResource(R.string.logs_saved, savedAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier =
+                    Modifier.clickable {
+                        savedUri?.let { uri ->
+                            val open =
+                                Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "text/plain")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                            runCatching { context.startActivity(open) }.onFailure {
+                                // No file manager wants the content URI: fall back to the
+                                // Downloads collection so the user still lands there.
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW)
+                                            .setData(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI),
+                                    )
+                                }
+                            }
+                        }
+                    },
+            )
         }
         Text(
             stringResource(R.string.logs_secure_note),
