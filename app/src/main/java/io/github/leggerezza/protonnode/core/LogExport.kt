@@ -67,8 +67,10 @@ object LogExport {
             )
             if (status.lastError.isNotEmpty()) appendLine("# lastError: " + status.lastError)
             settings.forEach { (key, value) -> appendLine("# " + key + ": " + value) }
-            appendLine("# ---- node log (" + log.lines().count { it.isNotBlank() } + " lines) ----")
-            log
+            val bodyLines = log.lines().count { it.isNotBlank() }
+            appendLine("# ---- node log (" + bodyLines + " lines, " + log.toByteArray().size + " bytes) ----")
+            appendLine(log.trimEnd())
+            appendLine("# ---- end of log ----")
         }
 
     /** Writes [content] into the cache, where the FileProvider can serve it. */
@@ -118,10 +120,14 @@ object LogExport {
                     }
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
                 val bytes = content.toByteArray()
-                // "wt" truncates: "w" alone can leave a partially written file.
-                resolver.openOutputStream(uri, "wt")?.use { out ->
-                    out.write(bytes)
-                    out.flush()
+                // Write through the descriptor: openOutputStream("w") has truncated
+                // the body on this platform, leaving only the header.
+                resolver.openFileDescriptor(uri, "wt")?.use { pfd ->
+                    java.io.FileOutputStream(pfd.fileDescriptor).use { out ->
+                        out.write(bytes)
+                        out.flush()
+                        out.fd.sync()
+                    }
                 }
                 values.clear()
                 values.put(MediaStore.Downloads.IS_PENDING, 0)
