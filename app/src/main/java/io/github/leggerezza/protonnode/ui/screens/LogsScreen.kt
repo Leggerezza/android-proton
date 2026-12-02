@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +77,14 @@ fun LogsScreen(vm: NodeViewModel) {
         if (LogAutoRefresh.due()) vm.loadLogs()
         firstFocus.requestFocus()
     }
+    // While the screen stays open the ring is re-read at the same 15 s cadence, so
+    // new lines keep arriving without the user pressing Refresh.
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(AUTO_REFRESH_MS)
+            if (LogAutoRefresh.due()) vm.loadLogs()
+        }
+    }
 
     val allLines = remember(logs) { logs.split("\n").filter { it.isNotBlank() } }
     var filter by remember { mutableStateOf<LogLevel?>(null) }
@@ -85,6 +96,12 @@ fun LogsScreen(vm: NodeViewModel) {
         remember(allLines) {
             LogLevel.entries.associateWith { level -> allLines.count { classifyLogLine(it) == level } }
         }
+
+    // The newest line is the interesting one: open at the bottom and follow it.
+    val listState = rememberLazyListState()
+    LaunchedEffect(lines.size) {
+        if (lines.isNotEmpty()) listState.scrollToItem(lines.lastIndex)
+    }
 
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -159,39 +176,24 @@ fun LogsScreen(vm: NodeViewModel) {
         if (lines.isEmpty()) {
             Text(stringResource(R.string.logs_empty), style = MaterialTheme.typography.bodyMedium)
         } else {
-            // A read-only text field, not a list: the pointer becomes a caret, drag
-            // selects, and the system text menu offers copy / select all / share.
-            val logText = remember(lines) { lines.joinToString("\n") { withLevel(it, classifyLogLine(it)) } }
-            var fieldValue by remember {
-                mutableStateOf(
-                    androidx.compose.ui.text.input
-                        .TextFieldValue(logText),
-                )
-            }
-            LaunchedEffect(logText) {
-                fieldValue =
-                    androidx.compose.ui.text.input.TextFieldValue(
-                        logText,
-                        selection =
-                            androidx.compose.ui.text
-                                .TextRange(logText.length),
-                    )
-            }
-            androidx.compose.foundation.text.BasicTextField(
-                value = fieldValue,
-                onValueChange = { fieldValue = it },
-                readOnly = true,
-                textStyle =
-                    androidx.compose.ui.text.TextStyle(
+            LazyColumn(Modifier.fillMaxWidth(), state = listState) {
+                items(lines) { line ->
+                    val level = classifyLogLine(line)
+                    Text(
+                        withLevel(line, level),
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                cursorBrush =
-                    androidx.compose.ui.graphics
-                        .SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
+                        style = MaterialTheme.typography.bodySmall,
+                        color =
+                            when (level) {
+                                LogLevel.ERROR -> MaterialTheme.colorScheme.error
+                                LogLevel.WARN -> MaterialTheme.colorScheme.tertiary
+                                LogLevel.INFO -> MaterialTheme.colorScheme.onSurface
+                            },
+                        modifier = Modifier.padding(vertical = 1.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -216,6 +218,8 @@ private fun withLevel(
         level.label + " " + line
     }
 }
+
+private const val AUTO_REFRESH_MS = 15_000L
 
 /** One automatic refresh per entry, at most every 15 seconds process-wide. */
 private object LogAutoRefresh {

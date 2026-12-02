@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/), generated with git-cliff.
 
+## 0.2.5 — 2026-12-02
+
+- **Reverted the selectable log body**: the read-only text field stopped the list from following
+  new lines, so Logs is a line list again. It now also re-reads the ring every 15 s while the
+  screen is open, which is what "auto refresh" should have meant all along.
+
 ## 0.2.4 — 2026-12-02
 
 - **Servers** opens with focus on "Measure latency" rather than the search field.
