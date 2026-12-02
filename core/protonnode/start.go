@@ -349,6 +349,13 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 			sameServerFailures++
 			// A network that drops UDP cannot be fixed by retrying it: fall back to
 			// Stealth (TCP/TLS) once the first round has failed.
+			// A pinned server that keeps failing (its entry timed out at TLS) must not
+			// trap the app: after a few rounds the run falls back to automatic
+			// selection, while the preference itself is left untouched.
+			if run.cfg.Server != "" && sameServerFailures >= gameLockRounds {
+				e.logfOrNil("pinned server %s unreachable, falling back to automatic selection", run.cfg.Server)
+				run.cfg.Server = ""
+			}
 			if run.cfg.Transport == tunnel.TransportUDP {
 				e.logfOrNil("transport: UDP handshake failed, falling back to Stealth")
 				run.cfg.Transport = tunnel.TransportStealth
