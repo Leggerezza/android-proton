@@ -208,7 +208,11 @@ fun ServersScreen(vm: NodeViewModel) {
                     }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { vm.measureLatencies("all") }, enabled = !measuring) {
+                OutlinedButton(
+                    onClick = { vm.measureLatencies("all") },
+                    enabled = !measuring,
+                    modifier = Modifier.focusRequester(firstFocus),
+                ) {
                     Text(stringResource(R.string.servers_measure))
                 }
                 if (measuring) LinearProgressIndicator(Modifier.fillMaxWidth())

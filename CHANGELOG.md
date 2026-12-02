@@ -2,6 +2,13 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/), generated with git-cliff.
 
+## 0.2.4 — 2026-12-02
+
+- **Servers** opens with focus on "Measure latency" rather than the search field.
+- **Logs** are now one read-only text field: the pointer turns into a caret, dragging selects,
+  and the system text menu offers copy / select all / share. The per-line colours are gone with
+  it - the level still sits inside each line.
+
 ## 0.2.3 — 2026-12-02
 
 - **Focus follows the screen**: every tab now focuses its own first control on entry (Connect,
