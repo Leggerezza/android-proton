@@ -99,15 +99,14 @@ object LogExport {
         context.startActivity(Intent.createChooser(send, null))
     }
 
-    /**
-     * Saves the report into the public Downloads folder via MediaStore, so no
-     * storage permission is needed. Returns the display path on success.
-     */
-
     /** URI of the last successfully saved export, for the "open" link. */
     var lastSavedUri: android.net.Uri? = null
         private set
 
+    /**
+     * Saves the report into the public Downloads folder via MediaStore, so no
+     * storage permission is needed. Returns the display path on success.
+     */
     fun saveToDownloads(
         context: Context,
         content: String,

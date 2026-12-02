@@ -31,6 +31,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -79,6 +86,33 @@ fun ProtonApp(vm: NodeViewModel) {
     var dest by remember { mutableStateOf(Dest.HOME) }
     val wide = Layout.widthClass(LocalConfiguration.current.screenWidthDp) > 0
 
+    // Hardware keyboard: Ctrl+1..5 jump between tabs, Escape goes up. Without this
+    // only Tab traversal existed, which is slow on a tablet with a cover keyboard.
+    fun shortcut(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        if (event.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return false
+        val key = event.key
+        if (event.isCtrlPressed) {
+            val target =
+                when (key) {
+                    androidx.compose.ui.input.key.Key.One -> Dest.HOME
+                    androidx.compose.ui.input.key.Key.Two -> Dest.SERVERS
+                    androidx.compose.ui.input.key.Key.Three -> Dest.SCAN
+                    androidx.compose.ui.input.key.Key.Four -> Dest.SETTINGS
+                    androidx.compose.ui.input.key.Key.Five -> Dest.LOGS
+                    else -> null
+                }
+            if (target != null) {
+                dest = target
+                return true
+            }
+        }
+        if (key == androidx.compose.ui.input.key.Key.Escape && dest != Dest.HOME) {
+            dest = Dest.HOME
+            return true
+        }
+        return false
+    }
+
     // Back means "up", not "quit": from any tab it returns Home; only Home lets the
     // system handle it (and leave the app).
     androidx.activity.compose.BackHandler(enabled = dest != Dest.HOME) { dest = Dest.HOME }
@@ -118,7 +152,12 @@ fun ProtonApp(vm: NodeViewModel) {
             }
         },
     ) { padding ->
-        Row(Modifier.fillMaxSize().padding(padding)) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .onPreviewKeyEvent { shortcut(it) },
+        ) {
             if (wide) {
                 NavigationRail {
                     Dest.entries.forEach { item ->

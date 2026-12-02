@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.leggerezza.protonnode.R
@@ -118,6 +120,23 @@ fun ScanScreen(
                     ),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                val finishedAt by vm.scanFinishedAt.collectAsStateWithLifecycle()
+                if (finishedAt > 0) {
+                    val minutes = ((System.currentTimeMillis() - finishedAt) / 60000).toInt()
+                    Text(
+                        stringResource(
+                            if (minutes >= STALE_AFTER_MIN) R.string.scan_stale else R.string.scan_recent,
+                            minutes,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color =
+                            if (minutes >= STALE_AFTER_MIN) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                    )
+                }
             }
             if (NodeViewModel.jsonString(progress, "state") == "cancelled") {
                 Text("cancelled", style = MaterialTheme.typography.bodySmall)
@@ -149,7 +168,13 @@ fun ScanScreen(
                             Text(row.rttMs.toString() + " ms", style = MaterialTheme.typography.bodySmall)
                             androidx.compose.foundation.layout
                                 .Spacer(Modifier.width(12.dp))
-                            OutlinedButton(onClick = { onUseServer(row.server, row.country) }) {
+                            OutlinedButton(
+                                onClick = { onUseServer(row.server, row.country) },
+                                modifier =
+                                    Modifier.semantics {
+                                        contentDescription = "Use " + row.server
+                                    },
+                            ) {
                                 Text(stringResource(R.string.scan_use))
                             }
                         }
@@ -160,3 +185,6 @@ fun ScanScreen(
         }
     }
 }
+
+/** A scan result older than this is no longer trustworthy on a busy network. */
+private const val STALE_AFTER_MIN = 5

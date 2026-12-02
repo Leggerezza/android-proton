@@ -2,6 +2,18 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/), generated with git-cliff.
 
+## 0.2.2 — 2026-12-02
+
+- **Faster-server hint**: once connected, the node scans in the background and Home offers a
+  one-tap switch when another entry answers in under 120 ms.
+- **No duplicate connects**: a second Connect while the node is already running is ignored, so
+  tapping a scan result twice no longer spawns parallel scans.
+- **Scan results age**: the Scan screen states how long ago the result was produced and flags it
+  in red after five minutes, the case that made "L3 passed" look wrong.
+- **Keyboard**: Ctrl+1..5 switch tabs and Escape goes back (Tab/Enter keep working natively);
+  **accessibility**: the per-row action now announces "Use <server>" and the offline notice is
+  announced through the standard semantics.
+
 ## 0.2.0 — 2026-11-27
 
 - **Fast first connect**: the node now probes the pool over plain TCP and connects to the first

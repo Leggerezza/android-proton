@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -133,11 +134,13 @@ fun LogsScreen(vm: NodeViewModel) {
                             runCatching { context.startActivity(open) }.onFailure {
                                 // No file manager wants the content URI: fall back to the
                                 // Downloads collection so the user still lands there.
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW)
-                                            .setData(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI),
-                                    )
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW)
+                                                .setData(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI),
+                                        )
+                                    }
                                 }
                             }
                         }

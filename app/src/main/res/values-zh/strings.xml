@@ -168,4 +168,8 @@
     <string name="settings_back">返回</string>
     <string name="about_version_short">版本 %1$s</string>
     <string name="settings_flclash_hint_short">配置文件、导入与导出</string>
+    <string name="home_suggestion">发现更快的服务器：%1$s</string>
+    <string name="home_switch">切换</string>
+    <string name="scan_recent">上次扫描：%1$d 分钟前</string>
+    <string name="scan_stale">上次扫描：%1$d 分钟前——结果可能已过期</string>
 </resources>

@@ -135,7 +135,10 @@ class NodeViewModel(
 
     /** Called by the screens that show live numbers; cheap and safe to call often. */
     fun tick() {
-        viewModelScope.launch { refreshStatus() }
+        viewModelScope.launch {
+            refreshStatus()
+            maybeSuggestBetter()
+        }
     }
 
     private suspend fun refreshSession() {
@@ -167,6 +170,9 @@ class NodeViewModel(
     }
 
     fun connect() {
+        // A second Start while the node is already connecting spawns another scan and
+        // another attempt tree; ignore it instead of fighting itself.
+        if (status.value.isRunning) return
         // The service owns the node; the UI only expresses intent (P4).
         ProtonService.start(app, configJson())
         prefs.wantRunning = true
@@ -409,6 +415,43 @@ class NodeViewModel(
         viewModelScope.launch {
             runCatching { CoreController.logout() }
             refreshSession()
+        }
+    }
+
+    private val _scanFinishedAt = MutableStateFlow(0L)
+    val scanFinishedAt: StateFlow<Long> = _scanFinishedAt.asStateFlow()
+
+    private val _suggestion = MutableStateFlow<String?>(null)
+    val suggestion: StateFlow<String?> = _suggestion.asStateFlow()
+    private var suggestedFor = ""
+
+    /** Switches to [name] and reconnects, keeping the choice as the new pin. */
+    fun useServer(name: String) {
+        if (name.isEmpty()) return
+        prefs.preferredServer = name
+        ProtonService.stop(app)
+        ProtonService.start(app, configJson())
+        _suggestion.value = null
+    }
+
+    private fun maybeSuggestBetter() {
+        val st = status.value
+        if (!st.isConnected || st.server.isEmpty() || st.server == suggestedFor) return
+        suggestedFor = st.server
+        viewModelScope.launch {
+            val id = runCatching { CoreController.startScan("all", 16) }.getOrNull() ?: return@launch
+            while (true) {
+                if (!CoreController.scanProgress(id).contains("\"running\"")) break
+                kotlinx.coroutines.delay(700)
+            }
+            val best =
+                io.github.leggerezza.protonnode.ui.screens
+                    .parseScanResults(CoreController.scanResults(id))
+                    .filter { it.rttMs in 1..120 }
+                    .minByOrNull { it.rttMs } ?: return@launch
+            if (best.server != st.server) {
+                _suggestion.value = best.server
+            }
         }
     }
 
