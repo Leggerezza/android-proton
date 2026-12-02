@@ -1,0 +1,86 @@
+# Proton Node
+
+[English](README.md) | 简体中文
+
+一个非官方的 Android 客户端：把 **Proton VPN 的 Stealth 传输**变成本地的 **SOCKS5** 出口
+（`127.0.0.1:1080`），交给 [mihomo / FlClash](https://github.com/chen08209/FlClash) 使用。
+它自己不建 VpnService、不建 TUN，路由完全由代理客户端负责。
+
+> 与 Proton AG 无任何关联，未获其背书或支持。你需要自己的 Proton 账号，服务器属于 Proton。
+
+## 为什么做它：要的是规则，不是包名
+
+官方 Android 客户端的分流只能按**包名**。如果你想"这个应用走日本、那个域名直连、流媒体走美国、
+公司内网固定走某台"，最后只能维护两套规则体系，而其中一套根本表达不了你要的东西。
+
+Proton Node 把隧道交给 Clash，于是 Clash 能表达的规则都能作用在真实的 Proton 出口上：
+
+- 域名 / 域名后缀 / GEOSITE / GEOIP / IP-CIDR / 进程名 / rule-set；
+- 每条规则单独指定代理、代理组、`fallback`、`url-test`、`load-balance`、按延迟选优；
+- 脚本规则、规则提供者、按策略自定义 DNS、要不要 TUN 由你决定；
+- 同一套规则可以原样用在桌面、路由器和手机上，因为它就是一份 Clash 配置。
+
+一句话：**官方给你一个 VPN，这个给你一个能进自己规则引擎的 Proton 出口。**
+
+### 相比官方客户端多了什么
+
+| 能力 | 官方 Android 客户端 | Proton Node |
+|---|---|---|
+| 出口形态 | 只能 VpnService + TUN，与其它 VPN/代理应用冲突 | 本地 SOCKS5，与 Clash 的 TUN 和规则共存 |
+| Stealth | 闭源，只有开关 | 开源实现：WireGuard over TLS 1.3、uTLS Chrome 指纹、轮换 SNI |
+| 传输 | 全自动、不可见 | 显式 **Stealth (TCP)** / **WireGuard (UDP)**，UDP 失败自动回退 |
+| 选服 | "智能连接"，黑盒 | **L1 TCP → L2 TLS → L3 握手** 阶梯可见；只有握手成功才算通过，并给出 RTT 与结果时效 |
+| 诊断 | 有限日志 | 完整诊断：API 错误（如 `409/2500` 公钥冲突）、SNI、l2/l3 统计、fast-start 决策、入口冷却；可导出真正的 `.log` |
+| 配置 | 账号同步 | 本地导出/导入 JSON，带 SHA-256 校验，不含令牌 |
+| 体积 | 大，含 Play 服务与遥测 | 一个 APK + Go 核心，无推送、无广告、无统计 |
+| 分发 | Google Play | 面向 F-Droid，GPL-3.0，可从源码复现 |
+
+### 代价
+
+1. **不校验 Stealth 入口的 TLS 证书**（Proton 轮换入口证书，客户端用了
+   `InsecureSkipVerify`）。官方有完整信任链，这里等于信任"到入口的网络路径"。这是最大的折价。
+2. **没有 kill switch、没有泄漏保护、没有分应用 VPN**。不走 SOCKS5 的流量就是直连——
+   配合谨慎的 Clash 配置很好用，对普通用户则不安全。
+3. **没有 NetShield、端口转发、Secure Core 自动路由、Tor 自动链路**，只有服务器标记和筛选。
+4. **单人维护**。Proton 改 API 就得跟（`2500` 公钥冲突已经踩过一次），没有灰度、没有崩溃上报、
+   没有客服 SLA。
+5. **体积更大**：gomobile 核心让 APK 多出约 10 MB。
+6. **需要自己配客户端**：没有"一键保护"，SOCKS 端口要自己接进 Clash（设置里的 FlClash 页会生成配置）。
+7. **没有账号体系**：不能注册、不能升级套餐、不能管理设备。
+
+### 没有实现的功能
+
+快速连接向导、服务器地图、NetShield、Kill Switch、分应用代理、Always-on VPN、快捷设置磁贴、
+桌面小组件、Android TV / Wear OS、除中英文外的界面语言、应用内更新、推送通知。IPv6 对声明支持的
+服务器有效，但没有 NAT64/DNS64 兜底。
+
+## 架构
+
+| 路径 | 作用 |
+|---|---|
+| `core/proton` | Proton API、SRP 登录、证书签发、服务器模型 |
+| `core/stealth` | TLS 上的 TunSafe 帧、uTLS ClientHello、SNI 轮换 |
+| `core/tunnel` | wireguard-go + gVisor netstack，Stealth 或原生 WireGuard/UDP |
+| `core/socks5` | SOCKS5 CONNECT 服务，失败聚合成日志 |
+| `core/protonnode` | 引擎：选服（L1/L2/L3）、重连阶梯、健康检查、扫描、gomobile 契约 |
+| `app` | Compose 界面：首页、服务器、扫描、设置（二级页）、日志 |
+| `docs/` | 架构、协议说明、各阶段证据 |
+
+数据流：`app → gomobile 引擎 → Stealth/UDP 隧道 → SOCKS5 (127.0.0.1:1080) → Clash`。
+
+## 构建
+
+依赖：JDK 21+、Android SDK 36、Go 1.24+（验证于 1.27.4）、NDK r28+。
+
+```bash
+cd core && go test ./... -count=1
+gomobile bind -target=android/arm64 -androidapi 26 -o ../app/libs/core.aar ./protonnode
+./gradlew :app:assembleDebug
+```
+
+模拟器：`gomobile bind -target=android/amd64 ... -o app/libs/core-x86_64.aar`，再
+`./gradlew :app:assembleDebug -PemulatorAbi=x86_64`。不要把模拟器用的 AAR 打进正式包。
+
+## 许可证
+
+GPL-3.0-or-later，见 [LICENSE](LICENSE)。

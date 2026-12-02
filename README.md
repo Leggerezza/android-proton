@@ -1,125 +1,95 @@
-# android-proton
+# Proton Node
 
-Android 16 (API 36) client that turns a Proton Stealth tunnel (WireGuard over TLS)
-into a local SOCKS5 node (`127.0.0.1:1080`) for mihomo / FlClash.
+English | [简体中文](README.zh-CN.md)
 
-- Target: OnePlus Pad 4 (OPD2514), OxygenOS 16, arm64-v8a, 16 KB pages
-- Package: `io.github.leggerezza.protonnode` (debug builds install as `io.github.leggerezza.protonnode.debug`)
-- Scope: SOCKS5 node only (no VpnService); routing is done by FlClash
-- Status: **P5 in progress** — Compose UI (navigation rail / bottom bar by window size, Home,
-  Servers, Scan, Settings with per-app language and Material You, Logs behind FLAG_SECURE,
-  config export/import with a SHA-256 checksum). The connected-state screenshots still need a
-  fresh Proton login; P6 (FlClash routing + game mode) follows.
+An unofficial Android client for **Proton VPN's Stealth transport** that exposes the tunnel as a
+local **SOCKS5** node (`127.0.0.1:1080`) for [mihomo / FlClash](https://github.com/chen08209/FlClash).
+It runs no VpnService and no TUN device of its own: routing is the proxy client's job.
 
-## Layout
+> Not affiliated with, endorsed by, or supported by Proton AG. You need your own Proton account,
+> and the servers belong to Proton.
+
+## Why it exists: rules, not package names
+
+The official Android client can only split-tunnel by **package name**. If you want
+"this app goes through JP, that domain goes direct, streaming goes through a US exit, work
+subnets are pinned" you end up maintaining two rule engines and one of them cannot express what
+you need.
+
+Proton Node hands the tunnel to Clash instead, so every rule Clash can express applies to a real
+Proton exit:
+
+- domain / domain-suffix / geo-site / geo-IP / IP-CIDR / process-name / rule-set matching;
+- per-rule proxies, proxy groups, `fallback`, `url-test`, `load-balance`, latency-based selection;
+- script and provider rules, custom DNS per policy, TUN or no TUN as you prefer;
+- the same rule set works on desktop, router and phone because it is one Clash config.
+
+In other words: **the official app gives you a VPN; this gives you a Proton exit inside the
+routing engine you already trust.**
+
+### What it adds over the official client
+
+| Capability | Official Android client | Proton Node |
+|---|---|---|
+| Outbound shape | VpnService + TUN only; competes with other VPN/proxy apps | Local SOCKS5, coexists with Clash's TUN and rules |
+| Stealth | Closed source, on/off switch | Open implementation: WireGuard over TLS 1.3, uTLS Chrome fingerprint, rotating SNI |
+| Transport | Automatic, opaque | Explicit **Stealth (TCP)** / **WireGuard (UDP)**, with an automatic UDP → Stealth fallback |
+| Server choice | "Smart connect", opaque | Visible **L1 TCP → L2 TLS → L3 handshake** ladder; only a completed WireGuard handshake counts, with RTT and result age |
+| Diagnostics | Limited log | Full diagnostic report: API errors (e.g. `409/2500` key conflict), SNI, l2/l3 counts, fast-start decisions, entry cooldowns; export as a real `.log` |
+| Configuration | Account-synced | Local export/import JSON with a SHA-256 checksum, no token inside |
+| Footprint | Large, Play services, telemetry | One APK + Go core, no push, no ads, no analytics |
+| Distribution | Google Play | F-Droid oriented, GPL-3.0, reproducible from source |
+
+### What it costs
+
+1. **No TLS certificate verification** for the Stealth entry (Proton rotates the entry
+   certificate, so the client uses `InsecureSkipVerify`). The official client has a full trust
+   chain; this one trusts the network path to the entry. It is the biggest trade-off here.
+2. **No kill switch, no leak protection, no per-app VPN.** Traffic that does not go through
+   SOCKS5 simply leaves directly. Great with a careful Clash config, dangerous for a casual user.
+3. **No NetShield, no port forwarding, no automatic Secure Core, no Tor auto-routing.** Those
+   exist only as server badges/filters.
+4. **One maintainer.** Proton can change the API (the `2500` key-fingerprint conflict already
+   broke it once) and there is no staged rollout, no crash reporting, no support SLA.
+5. **Larger binary.** The gomobile core adds roughly 10 MB to the APK.
+6. **You configure the client yourself.** There is no one-tap "protect me" flow; the SOCKS port
+   has to be wired into Clash (the FlClash page in Settings generates a profile to paste).
+7. **No account features.** No sign-up, no plan upgrade, no device management.
+
+### What is not implemented
+
+Quick Connect wizard, server map, NetShield, Kill Switch, Split Tunneling, Always-on VPN, Quick
+Settings tile, home-screen widget, Android TV / Wear OS, per-app language beyond English and
+Simplified Chinese, in-app updates, and push notifications. IPv6 is supported on servers that
+advertise it, but there is no NAT64/DNS64 fallback.
+
+## Architecture
 
 | Path | What |
 |---|---|
-| `core/` | Go module: `proton` (API/SRP/cert), `stealth` (TunSafe frames + TLS bind), `tunnel` (wireguard-go + gVisor netstack), `socks5` (TCP), `store` (non-secret cache), `protonnode` (gomobile contract) |
-| `core/cmd/protonnode-cli` | verification harness: `convert` / `selftest` / `run` / `state` |
-| `app/` | Android application (no UI yet); links the gomobile AAR in `app/libs/core.aar` |
-| `docs/` | architecture, protocol, P0 audit, per-phase test evidence |
+| `core/proton` | Proton API, SRP login, certificate issuance, server model |
+| `core/stealth` | TunSafe-style frames over TLS, uTLS client hello, SNI rotation |
+| `core/tunnel` | wireguard-go + gVisor netstack, Stealth or plain WireGuard over UDP |
+| `core/socks5` | SOCKS5 CONNECT server with failure aggregation |
+| `core/protonnode` | engine: selection (L1/L2/L3), reconnect ladder, health check, scan, gomobile contract |
+| `app` | Compose UI: Home, Servers, Scan, Settings (sub-pages), Logs |
+| `docs/` | architecture, protocol notes, phase evidence |
+
+Flow: `app → gomobile engine → Stealth/UDP tunnel → SOCKS5 (127.0.0.1:1080) → Clash`.
 
 ## Build
 
-Prerequisites: JDK 17+ (verified on 25), Android SDK 36, Go 1.24+ (verified on
-1.27.4), NDK r28+ for the core AAR. `local.properties` must point at the SDK
-(`sdk.dir=...`); it is git-ignored.
+Prerequisites: JDK 21+, Android SDK 36, Go 1.24+ (verified 1.27.4), NDK r28+.
 
 ```bash
-# 1. Go core: tests
-cd core && go vet ./... && go test ./... -count=1
-
-# 2. Bind the core into an AAR (needs NDK + gomobile, see the script header)
-export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
-scripts/build-core-aar.sh                 # -> app/libs/core.aar (git-ignored)
-
-# 3. Android app
-./gradlew assembleDebug                   # -> app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:ktlintCheck :app:lintDebug :app:testDebugUnitTest
-./gradlew :app:connectedDebugAndroidTest   # JNI smoke test, needs a device
-
-# 16 KB page-size runtime (A12): boots the 16 KB emulator image and runs the
-# instrumentation test on it; run from an interactive desktop session.
-powershell -File scripts/verify-16kb-emulator.ps1
-
-# The 16 KB emulator is x86_64 and its arm64 translation aborts on Go code, so A12
-# is also checked with a natively built core (release stays arm64-only):
-#   gomobile bind -target=android/amd64 -androidapi 26 -o app/libs/core-x86_64.aar ./protonnode
-./gradlew :app:assembleDebug -PemulatorAbi=x86_64
-
-# 4. Release APK + 16 KB gate (checks every .so in the APK)
-./gradlew :app:assembleRelease
-bash scripts/check-16kb.sh app/build/outputs/apk/release/app-release-unsigned.apk
+cd core && go test ./... -count=1
+gomobile bind -target=android/arm64 -androidapi 26 -o ../app/libs/core.aar ./protonnode
+./gradlew :app:assembleDebug
 ```
 
-## Verifying a real tunnel (P1 evidence)
+For an emulator: `gomobile bind -target=android/amd64 ... -o app/libs/core-x86_64.aar` and
+`./gradlew :app:assembleDebug -PemulatorAbi=x86_64`. Never ship the emulator AAR.
 
-`core/protonnode` never writes credentials; the session JSON is produced by SRP login
-or by importing an existing Windows session. The CLI harness takes that JSON:
+## License
 
-```bash
-# desktop
-go build -o protonnode-cli ./core/cmd/protonnode-cli
-./protonnode-cli convert -from <windows state.json> -out session.json
-./protonnode-cli selftest -state session.json -cfg ./cfg -socks 11080 -mode normal
-./protonnode-cli udptest -state session.json -cfg ./cfg -socks 11080 -mode normal
-./protonnode-cli scan -state session.json -cfg ./cfg -scope JP -network home-wifi
-
-# device (cross-compiled, no cgo: Android has no /etc/resolv.conf for Go's pure resolver)
-GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -o cli ./core/cmd/protonnode-cli
-adb push cli /data/local/tmp/p1/protonnode-cli
-adb shell /data/local/tmp/p1/protonnode-cli selftest -state /data/local/tmp/p1/session.json \
-    -cfg /data/local/tmp/p1/cfg -dns <dns-server-of-the-wifi> -mode normal
-```
-
-A pass prints `tunnel up in …ms` and an exit IP that is **not** your own.
-
-## Docs
-
-| File | Contents |
-|---|---|
-| `docs/ARCHITECTURE.md` | Components, state machine, DNS roles, loop guard |
-| `docs/PROTOCOL.md` | Verified Proton Stealth facts, frame format, Android re-verification |
-| `docs/P0-AUDIT.md` | Dependency audit of the Windows baseline → Android verdicts, assumptions A1–A13 |
-| `docs/TEST-EVIDENCE.md` | Per-phase commands and raw output (P0 + P1) |
-| `docs/RELEASE-CHECKLIST.md` | Mandatory release gates (16 KB runtime, signing, SBOM, secrets, CVE) |
-
-## Known limitations (apply to the finished client, stated up front)
-
-- Stealth carries WireGuard inside **TLS over TCP**: packet loss becomes TCP
-  retransmission and head-of-line blocking. It buys **reachability**, not low
-  latency — it is not a competitive-gaming transport.
-- Proton exit NAT type is not guaranteed; Steam P2P may not work.
-- Wine/Box64 may spawn helper processes with a different UID; split-tunnelling
-  rules must be verified per game, not assumed.
-- UDP is best effort: the first datagram right after a fresh handshake can be lost
-  (no retransmission); clients must retry.
-
-License: GPL-3.0-or-later (derived from Proton's open-source protocol code).
-
-## License and provenance
-
-This project is licensed under **GPL-3.0-or-later** (see [LICENSE](LICENSE)) and is
-derived from ProtonVPN's open-source components:
-
-- [ProtonVPN/wireguard-go](https://github.com/ProtonVPN/wireguard-go) — the TunSafe
-  framing, the uTLS Chrome fingerprint and the SNI pool used by the Stealth transport;
-- [ProtonVPN/go-vpn-lib](https://github.com/ProtonVPN/go-vpn-lib) — the Ed25519 →
-  X25519 key derivation;
-- the `proton-sidecar` reference implementation in this workspace.
-
-[NOTICE](NOTICE) carries the full attribution. WireGuard is a registered trademark
-of Jason A. Donenfeld; this project uses the official
-`golang.zx2c4.com/wireguard` library, not a Proton-modified one.
-
-## Distribution (F-Droid)
-
-`metadata/io.github.leggerezza.protonnode/` holds a draft F-Droid recipe
-(`metadata.yml` + `build.sh` + `LICENSE`). It declares the **NonFreeNet** anti-feature
-because the app talks to Proton's proprietary service.
-
-The recipe builds the Go core with `gomobile bind` and then `assembleRelease`.
-**Open item before submitting**: `go.mod` requires Go ≥ 1.26 while the stock F-Droid
-build image ships an older toolchain, so the submission needs a newer image (or a
-module downgrade) — see the note at the top of `metadata.yml`.
+GPL-3.0-or-later. See [LICENSE](LICENSE).
