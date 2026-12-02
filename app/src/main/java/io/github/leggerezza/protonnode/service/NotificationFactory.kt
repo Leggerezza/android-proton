@@ -36,6 +36,34 @@ object NotificationFactory {
         manager.createNotificationChannel(channel)
     }
 
+    /** Tapping the notification opens the app (it used to be a dead card). */
+    private fun contentIntent(context: Context): PendingIntent {
+        val open =
+            Intent(context, io.github.leggerezza.protonnode.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+        return PendingIntent.getActivity(
+            context,
+            0,
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /** Tapping the ongoing notification opens the app; it used to be a dead card. */
+    private fun openApp(context: Context): PendingIntent {
+        val intent =
+            Intent(context, io.github.leggerezza.protonnode.MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+        return PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     fun build(
         context: Context,
         status: StatusSnapshot,
@@ -52,6 +80,7 @@ object NotificationFactory {
         return NotificationCompat
             .Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+            .setContentIntent(openApp(context))
             .setContentTitle(title)
             .setContentText(textFor(status))
             .setStyle(NotificationCompat.BigTextStyle().bigText(detailedFor(status)))
