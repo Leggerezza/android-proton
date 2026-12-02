@@ -172,4 +172,5 @@
     <string name="home_switch">切换</string>
     <string name="scan_recent">上次扫描：%1$d 分钟前</string>
     <string name="scan_stale">上次扫描：%1$d 分钟前——结果可能已过期</string>
+    <string name="servers_sort_latency">按延迟排序</string>
 </resources>

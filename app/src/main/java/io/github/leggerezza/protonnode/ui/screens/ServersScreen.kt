@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,6 +95,12 @@ fun ServersScreen(vm: NodeViewModel) {
     var gameOnly by remember(mode) { mutableStateOf(false) }
     var featureFilter by remember { mutableStateOf("") }
     var byLatency by remember { mutableStateOf(false) }
+    val firstFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    LaunchedEffect(Unit) { firstFocus.requestFocus() }
     var groupByCountry by remember { mutableStateOf(false) }
     val status by vm.status.collectAsStateWithLifecycle()
     val measuring by vm.measuring.collectAsStateWithLifecycle()
@@ -176,11 +185,14 @@ fun ServersScreen(vm: NodeViewModel) {
                         label = { Text("JP/HK/KR/SG/US") },
                     )
                 }
-                FilterChip(
-                    selected = byLatency,
-                    onClick = { byLatency = !byLatency },
-                    label = { Text("By latency") },
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    stringResource(R.string.servers_sort_latency),
+                    style = MaterialTheme.typography.labelLarge,
                 )
+                Checkbox(checked = byLatency, onCheckedChange = { byLatency = it })
             }
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -211,7 +223,7 @@ fun ServersScreen(vm: NodeViewModel) {
                 onValueChange = { query = it },
                 label = { Text(stringResource(R.string.servers_search)) },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(firstFocus),
             )
             if (!signedIn) {
                 Text(stringResource(R.string.servers_not_signed_in), style = MaterialTheme.typography.bodyMedium)

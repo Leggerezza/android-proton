@@ -2,6 +2,17 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/), generated with git-cliff.
 
+## 0.2.3 — 2026-12-02
+
+- **Focus follows the screen**: every tab now focuses its own first control on entry (Connect,
+  search field, Start scan, first settings row, Refresh), and a settings sub-page focuses Back.
+  Previously focus fell back to the Home rail icon and Space activated navigation instead of the
+  row that had just been opened.
+- **Ctrl+Tab / Ctrl+Shift+Tab** cycle the tabs, complementing Ctrl+1..5.
+- **Servers**: sorting by latency is a checkbox on the right of the filter row instead of a chip
+  mixed in with the mode filters.
+- **Logs**: entering the screen refreshes once, but no more than once every 15 seconds.
+
 ## 0.2.2 — 2026-12-02
 
 - **Faster-server hint**: once connected, the node scans in the background and Home offers a

@@ -18,11 +18,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +64,12 @@ fun ScanScreen(
     onUseServer: (name: String, country: String) -> Unit,
 ) {
     val progress by vm.scanProgress.collectAsStateWithLifecycle()
+    val firstFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    LaunchedEffect(Unit) { firstFocus.requestFocus() }
     val resultsJson by vm.scanResults.collectAsStateWithLifecycle()
     var scope by remember { mutableStateOf("all") }
 
@@ -96,7 +104,11 @@ fun ScanScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { vm.startScan(scope) }, enabled = !running) {
+                Button(
+                    onClick = { vm.startScan(scope) },
+                    enabled = !running,
+                    modifier = Modifier.focusRequester(firstFocus),
+                ) {
                     Text(stringResource(R.string.scan_start))
                 }
                 if (running) {

@@ -35,6 +35,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -105,6 +106,12 @@ fun ProtonApp(vm: NodeViewModel) {
                 dest = target
                 return true
             }
+        }
+        if (event.isCtrlPressed && key == androidx.compose.ui.input.key.Key.Tab) {
+            val order = Dest.entries
+            val step = if (event.isShiftPressed) -1 else 1
+            dest = order[(order.indexOf(dest) + step + order.size) % order.size]
+            return true
         }
         if (key == androidx.compose.ui.input.key.Key.Escape && dest != Dest.HOME) {
             dest = Dest.HOME

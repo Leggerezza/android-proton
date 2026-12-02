@@ -23,8 +23,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +55,13 @@ fun HomeScreen(
     val sessionInfo by vm.session.collectAsStateWithLifecycle()
     val pinnedServer by vm.preferredServer.collectAsStateWithLifecycle()
     val suggestion by vm.suggestion.collectAsStateWithLifecycle()
+    // Entering the tab puts focus on its primary action, not on the navigation rail.
+    val firstFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    LaunchedEffect(Unit) { firstFocus.requestFocus() }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -96,11 +105,11 @@ fun HomeScreen(
             if (status.isRunning) {
                 // Disconnecting is a destructive secondary action: a filled primary
                 // button made it look like the thing to press.
-                OutlinedButton(onClick = { vm.disconnect() }) {
+                OutlinedButton(onClick = { vm.disconnect() }, modifier = Modifier.focusRequester(firstFocus)) {
                     Text(stringResource(R.string.action_disconnect))
                 }
             } else {
-                Button(onClick = { vm.connect() }, enabled = signedIn) {
+                Button(onClick = { vm.connect() }, enabled = signedIn, modifier = Modifier.focusRequester(firstFocus)) {
                     Text(stringResource(R.string.action_connect))
                 }
             }

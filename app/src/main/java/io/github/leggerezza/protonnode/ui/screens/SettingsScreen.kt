@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -95,6 +96,12 @@ private fun SettingsRoot(
     val mode by vm.mode.collectAsStateWithLifecycle()
     val transport by vm.transport.collectAsStateWithLifecycle()
     val activeLanguage = currentLanguage()
+    val firstFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    LaunchedEffect(Unit) { firstFocus.requestFocus() }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -104,6 +111,7 @@ private fun SettingsRoot(
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
             SessionBanner(sessionInfo)
             CategoryRow(
+                modifier = Modifier.focusRequester(firstFocus),
                 title = stringResource(R.string.settings_account),
                 summary = accountSummary(sessionInfo),
                 onClick = { onOpen(SettingsPage.ACCOUNT) },
@@ -144,12 +152,13 @@ private fun SettingsRoot(
 
 @Composable
 private fun CategoryRow(
+    modifier: Modifier = Modifier,
     title: String,
     summary: String,
     onClick: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
@@ -178,6 +187,14 @@ private fun SettingsDetail(
     page: SettingsPage,
     onBack: () -> Unit,
 ) {
+    // The row that opened this page is gone, so focus would fall back to the
+    // navigation rail; put it on Back, the first control of the page.
+    val backFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    LaunchedEffect(page) { backFocus.requestFocus() }
     val title =
         when (page) {
             SettingsPage.ACCOUNT -> stringResource(R.string.settings_account)
@@ -194,7 +211,7 @@ private fun SettingsDetail(
     ) {
         Column(Modifier.widthIn(max = 760.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.focusRequester(backFocus)) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.settings_back),

@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,6 +55,11 @@ fun LogsScreen(vm: NodeViewModel) {
     val context = LocalContext.current
     var savedAt by remember { mutableStateOf("") }
     var savedUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val firstFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
     val settings =
         remember(mode, transport, mtu, ipv6, excluded) {
             listOf(
@@ -65,7 +71,12 @@ fun LogsScreen(vm: NodeViewModel) {
             )
         }
 
-    LaunchedEffect(Unit) { vm.loadLogs() }
+    // Reading the ring is cheap but not free; entering the screen repeatedly (or a
+    // quick tab bounce) must not hammer the core.
+    LaunchedEffect(Unit) {
+        if (LogAutoRefresh.due()) vm.loadLogs()
+        firstFocus.requestFocus()
+    }
 
     val allLines = remember(logs) { logs.split("\n").filter { it.isNotBlank() } }
     var filter by remember { mutableStateOf<LogLevel?>(null) }
@@ -86,7 +97,9 @@ fun LogsScreen(vm: NodeViewModel) {
 
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { vm.loadLogs() }) { Text(stringResource(R.string.logs_refresh)) }
+            Button(onClick = { vm.loadLogs() }, modifier = Modifier.focusRequester(firstFocus)) {
+                Text(stringResource(R.string.logs_refresh))
+            }
             OutlinedButton(onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("proton logs", logs))
@@ -195,5 +208,18 @@ private fun withLevel(
         match.groupValues[1] + " " + level.label + " " + match.groupValues[2]
     } else {
         level.label + " " + line
+    }
+}
+
+/** One automatic refresh per entry, at most every 15 seconds process-wide. */
+private object LogAutoRefresh {
+    private const val MIN_INTERVAL_MS = 15_000L
+    private var lastAt = 0L
+
+    fun due(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastAt < MIN_INTERVAL_MS) return false
+        lastAt = now
+        return true
     }
 }
