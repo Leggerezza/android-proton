@@ -173,4 +173,5 @@
     <string name="scan_recent">Last scan: %1$d min ago</string>
     <string name="scan_stale">Last scan: %1$d min ago - results may be outdated</string>
     <string name="servers_sort_latency">Sort by latency</string>
+    <string name="logs_select_all">Select all</string>
 </resources>

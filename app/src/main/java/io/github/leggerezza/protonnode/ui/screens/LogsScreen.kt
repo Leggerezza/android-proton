@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -112,13 +118,9 @@ fun LogsScreen(vm: NodeViewModel) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("proton logs", logs))
             }) { Text(stringResource(R.string.logs_copy)) }
-            OutlinedButton(onClick = {
-                // Share packages the report into a real .log file first, the same
-                // shape Proton's own client sends.
-                val report = LogExport.build(context, status, session, settings, logs)
-                val file = LogExport.writeCacheFile(context, report)
-                LogExport.share(context, file)
-            }) { Text(stringResource(R.string.logs_share)) }
+            OutlinedButton(onClick = { shareReport(context, status, session, settings, logs) }) {
+                Text(stringResource(R.string.logs_share))
+            }
             OutlinedButton(onClick = {
                 val report = LogExport.build(context, status, session, settings, logs)
                 savedAt = LogExport.saveToDownloads(context, report) ?: ""
@@ -176,26 +178,70 @@ fun LogsScreen(vm: NodeViewModel) {
         if (lines.isEmpty()) {
             Text(stringResource(R.string.logs_empty), style = MaterialTheme.typography.bodyMedium)
         } else {
-            LazyColumn(Modifier.fillMaxWidth(), state = listState) {
-                items(lines) { line ->
-                    val level = classifyLogLine(line)
-                    Text(
-                        withLevel(line, level),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        style = MaterialTheme.typography.bodySmall,
-                        color =
-                            when (level) {
-                                LogLevel.ERROR -> MaterialTheme.colorScheme.error
-                                LogLevel.WARN -> MaterialTheme.colorScheme.tertiary
-                                LogLevel.INFO -> MaterialTheme.colorScheme.onSurface
+            var showMenu by remember { mutableStateOf(false) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                // Long press offers the two actions that need the whole buffer; drag
+                // selection inside the list keeps working through SelectionContainer.
+                SelectionContainer {
+                    LazyColumn(
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                detectTapGestures(onLongPress = { showMenu = true })
                             },
-                        modifier = Modifier.padding(vertical = 1.dp),
+                        state = listState,
+                    ) {
+                        items(lines) { line ->
+                            val level = classifyLogLine(line)
+                            Text(
+                                withLevel(line, level),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
+                                color =
+                                    when (level) {
+                                        LogLevel.ERROR -> MaterialTheme.colorScheme.error
+                                        LogLevel.WARN -> MaterialTheme.colorScheme.tertiary
+                                        LogLevel.INFO -> MaterialTheme.colorScheme.onSurface
+                                    },
+                                modifier = Modifier.padding(vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.logs_share)) },
+                        onClick = {
+                            showMenu = false
+                            shareReport(context, status, session, settings, logs)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.logs_select_all)) },
+                        onClick = {
+                            showMenu = false
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("proton logs", logs))
+                        },
                     )
                 }
             }
         }
     }
+}
+
+/** Builds the diagnostic report, writes it to the cache and hands it to a share sheet. */
+private fun shareReport(
+    context: Context,
+    status: io.github.leggerezza.protonnode.core.StatusSnapshot,
+    session: io.github.leggerezza.protonnode.core.SessionInfo,
+    settings: List<Pair<String, String>>,
+    logs: String,
+) {
+    val report = LogExport.build(context, status, session, settings, logs)
+    val file = LogExport.writeCacheFile(context, report)
+    LogExport.share(context, file)
 }
 
 @Composable

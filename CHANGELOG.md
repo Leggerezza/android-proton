@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/), generated with git-cliff.
 
+## 0.2.6 — 2026-12-02
+
+- **Logs**: the list is selectable again (SelectionContainer) and a long press opens a menu with
+  Share (the packaged .log) and Select all, without giving up the auto-following scroll.
+
 ## 0.2.5 — 2026-12-02
 
 - **Reverted the selectable log body**: the read-only text field stopped the list from following
