@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -179,7 +181,29 @@ fun LogsScreen(vm: NodeViewModel) {
             Text(stringResource(R.string.logs_empty), style = MaterialTheme.typography.bodyMedium)
         } else {
             var showMenu by remember { mutableStateOf(false) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            var menuAt by remember { mutableStateOf(androidx.compose.ui.unit.IntOffset.Zero) }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        // Secondary (right) mouse button: our own menu at the pointer, since
+                        // the platform toolbar lands wherever its provider says.
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                    val p0 = event.changes.first().position
+                                    menuAt =
+                                        androidx.compose.ui.unit
+                                            .IntOffset(p0.x.toInt(), p0.y.toInt())
+                                    showMenu = true
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                    },
+            ) {
                 // Long press offers the two actions that need the whole buffer; drag
                 // selection inside the list keeps working through SelectionContainer.
                 SelectionContainer {
@@ -209,7 +233,16 @@ fun LogsScreen(vm: NodeViewModel) {
                         }
                     }
                 }
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = { showMenu = false },
+                    offset =
+                        androidx.compose.ui.unit.DpOffset(
+                            with(density) { menuAt.x.toDp() },
+                            with(density) { menuAt.y.toDp() },
+                        ),
+                ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.logs_share)) },
                         onClick = {
