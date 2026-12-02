@@ -450,6 +450,7 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 			Logf:       e.logfOrNil,
 		})
 		if terr != nil {
+			e.markBadEntry(cand.phys.EntryIP)
 			lastErr = terr
 			e.logfOrNil("attempt failed: %v", terr)
 			continue
@@ -460,6 +461,7 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 		hcancel()
 		if herr != nil {
 			_ = tun.Close()
+			e.markBadEntry(cand.phys.EntryIP)
 			lastErr = herr
 			e.logfOrNil("attempt failed: %v", herr)
 			continue

@@ -589,6 +589,9 @@ func (e *engine) fastStart(ctx context.Context, candidates []proton.LogicalServe
 		if _, dup := byEntry[ps.EntryIP]; dup {
 			continue
 		}
+		if e.entryBad(ps.EntryIP) {
+			continue
+		}
 		byEntry[ps.EntryIP] = *s
 		pool = append(pool, scan.Target{
 			Server: s.Name, EntryIP: ps.EntryIP, Port: 443, ServerKey: ps.X25519PublicKey,

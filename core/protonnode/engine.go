@@ -37,8 +37,9 @@ var (
 // process and PROMPT.md 5.2 specifies one tunnel per process, so a singleton is
 // the honest model (no hidden multi-instance state).
 type engine struct {
-	latency map[string]int64
-	mu      sync.Mutex
+	badEntries map[string]time.Time // entry IP -> cooldown until
+	latency    map[string]int64
+	mu         sync.Mutex
 
 	store *store.Store
 	log   *ringLog
@@ -498,6 +499,29 @@ func ListServers(country string, secureCore bool) (string, error) {
 		return "", err
 	}
 	return string(buf), nil
+}
+
+// entryCooldown keeps an entry that just failed TLS/handshake out of the pool
+// for a while; the campus network blocks one Proton IP in bursts.
+const entryCooldown = 10 * time.Minute
+
+func (e *engine) markBadEntry(ip string) {
+	if ip == "" {
+		return
+	}
+	e.mu.Lock()
+	if e.badEntries == nil {
+		e.badEntries = map[string]time.Time{}
+	}
+	e.badEntries[ip] = time.Now().Add(entryCooldown)
+	e.mu.Unlock()
+}
+
+func (e *engine) entryBad(ip string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	until, ok := e.badEntries[ip]
+	return ok && time.Now().Before(until)
 }
 
 // MeasureLatencies runs the cheap L1 TCP probe over the server list (bounded) and
