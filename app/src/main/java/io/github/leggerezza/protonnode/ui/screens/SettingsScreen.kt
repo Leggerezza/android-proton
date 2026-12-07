@@ -234,6 +234,7 @@ private fun SettingsDetail(
 
 @Composable
 private fun AccountPage(vm: NodeViewModel) {
+    val context = LocalContext.current
     val sessionInfo by vm.session.collectAsStateWithLifecycle()
     val loginUi by vm.loginUi.collectAsStateWithLifecycle()
     var email by remember { mutableStateOf("") }
@@ -308,6 +309,42 @@ private fun AccountPage(vm: NodeViewModel) {
         }
     }
     LoginFeedback(loginUi, cooldown)
+    // Proton answers 422/9001 with a CAPTCHA challenge this client cannot render yet;
+    // say so instead of leaving the raw JSON on screen.
+    if (loginUi.detail.contains("9001") || loginUi.detail.contains("CAPTCHA")) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.login_captcha_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(
+                    stringResource(R.string.login_captcha_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://proton.me/support/appeal-abuse")),
+                            )
+                        }
+                    }) { Text(stringResource(R.string.login_captcha_support)) }
+                    TextButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://account.proton.me/login")),
+                            )
+                        }
+                    }) { Text(stringResource(R.string.login_captcha_web)) }
+                }
+            }
+        }
+    }
     if (BuildConfig.DEBUG) {
         OutlinedButton(onClick = { showSession = true }) {
             Text(stringResource(R.string.settings_debug_session))

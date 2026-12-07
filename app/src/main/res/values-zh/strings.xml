@@ -174,4 +174,8 @@
     <string name="scan_stale">上次扫描：%1$d 分钟前——结果可能已过期</string>
     <string name="servers_sort_latency">按延迟排序</string>
     <string name="logs_select_all">全选</string>
+    <string name="login_captcha_title">Proton 要求人机验证</string>
+    <string name="login_captcha_hint">当前版本还不能渲染 Proton 的人机验证。请先用网页或官方客户端登录一次，过几小时（或换一个网络）再试。</string>
+    <string name="login_captcha_support">为什么？</string>
+    <string name="login_captcha_web">打开网页登录</string>
 </resources>
