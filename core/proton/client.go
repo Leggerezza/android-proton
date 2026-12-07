@@ -33,7 +33,12 @@ const (
 	// DefaultAppVersion is what Proton's client sends as x-pm-appversion.
 	// Proton rejects app versions below its per-app floor (API code 5003).
 	DefaultAppVersion = "windows-vpn@5.1.9"
-	DefaultUserAgent  = "ProtonVPN/5.1.9 (Windows; proton-stealth)"
+	// ChromeUserAgent is the default: Proton's risks engine treats the VPN CLI
+	// agent as an unknown client and asks for a CAPTCHA, while a mainstream
+	// browser fingerprint is allowed straight through.
+	ChromeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+		"(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+	DefaultUserAgent = ChromeUserAgent
 )
 
 // Tokens is the session material needed to call the API.
