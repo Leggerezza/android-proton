@@ -90,6 +90,54 @@ gomobile bind -target=android/arm64 -androidapi 26 -o ../app/libs/core.aar ./pro
 For an emulator: `gomobile bind -target=android/amd64 ... -o app/libs/core-x86_64.aar` and
 `./gradlew :app:assembleDebug -PemulatorAbi=x86_64`. Never ship the emulator AAR.
 
+## The "To fight spam and abuse, please verify you are human" wall
+
+Proton's anti-abuse layer is the single most annoying part of working with the API, and this
+client documents it rather than hiding it.
+
+What a third-party client actually sees:
+
+1. `POST /auth/info` and `POST /auth/v4` come back `422 / code 9001` with
+   `Details.HumanVerificationToken` and `HumanVerificationMethods: ["captcha"]`.
+2. The client has to open `https://verify.proton.me` in a WebView, which greets you with:
+
+   > **To fight spam and abuse, please verify you are human.**
+   > We're performing final checks on your session. Click Continue to complete one more step.
+
+3. On success the page hands back a token through the `AndroidInterface` bridge; Proton then
+   wants **two** headers on the retry, not one:
+
+   ```
+   x-pm-human-verification-token: <token>
+   x-pm-human-verification-token-type: captcha
+   ```
+
+   Sending only the token (what this client did until 0.3.1) is silently rejected with the same
+   9001, which is how "the captcha succeeded but the login still fails" happens.
+
+The unpleasant details, collected from real use:
+
+- **The same account in a normal browser logs in without any of this.** The challenge is aimed at
+  clients, not at the user, and it is triggered by request fingerprint and IP reputation.
+- **Each failed attempt starts a cooldown**: `Sign in failed … Try again in 27s/56s`. Retrying
+  during the cooldown only extends it.
+- **The challenge needs hCaptcha's asset CDN.** On networks that block
+  `newassets.hcaptcha.com` the page renders the heading and then spins forever, which is exactly
+  the "white page" people blame the client for.
+- **The page redirects to `ch.protonvpn.android.reproducible` when it finishes**, i.e. to
+  Proton's own app scheme. A third-party client that does not intercept that redirect receives
+  nothing at all and looks broken.
+
+Practical workarounds, in order of success rate:
+
+1. Switch to a phone hotspot (or any network where `newassets.hcaptcha.com` resolves) and solve
+   the challenge once; the resulting session lasts for days.
+2. Wait out the cooldown, then try once — repeated attempts dig the hole deeper.
+3. Log in once with the official app on the same account, then retry here.
+
+This is documented because it is a real limitation of an unofficial client: Proton designs the
+login path for its own apps, and a third-party one is treated as suspicious by default.
+
 ## Third-party notices
 
 The HV3 (human verification) flow follows Proton's open-source clients and is

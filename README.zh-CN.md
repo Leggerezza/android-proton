@@ -84,3 +84,44 @@ gomobile bind -target=android/arm64 -androidapi 26 -o ../app/libs/core.aar ./pro
 ## 许可证
 
 GPL-3.0-or-later，见 [LICENSE](LICENSE)。
+
+## “To fight spam and abuse, please verify you are human” 这道墙
+
+Proton 的风控是第三方客户端最烦人的部分，这里不粉饰，直接记录。
+
+第三方客户端实际遇到的流程：
+
+1. `POST /auth/info`、`POST /auth/v4` 返回 `422 / code 9001`，带
+   `Details.HumanVerificationToken` 与 `HumanVerificationMethods: ["captcha"]`；
+2. 客户端要在 WebView 里打开 `https://verify.proton.me`，看到的是：
+
+   > **To fight spam and abuse, please verify you are human.**
+   > We're performing final checks on your session. Click Continue to complete one more step.
+
+3. 通过后页面通过 `AndroidInterface` 桥回传 token，而 Proton 重试登录时要的是**两个**头：
+
+   ```
+   x-pm-human-verification-token: <token>
+   x-pm-human-verification-token-type: captcha
+   ```
+
+   只发 token（0.3.1 之前本客户端的做法）会被静默判回 9001——这就是“验证成功了却还是登录失败”。
+
+使用中总结的恶心细节：
+
+- **同一个账号在普通浏览器里登录完全不需要这些**：挑战是冲着客户端来的，不是冲着人来的，
+  触发条件是请求指纹 + IP 信誉。
+- **每次失败都会进冷却**：`Sign in failed … Try again in 27s/56s`，冷却期间重试只会延长。
+- **挑战依赖 hCaptcha 的资源 CDN**：屏蔽 `newassets.hcaptcha.com` 的网络里，页面会显示标题然后
+  一直转圈——这就是被误认为“客户端白页”的真正原因。
+- **页面成功后重定向到 `ch.protonvpn.android.reproducible`**，也就是 Proton 自家客户端的
+  scheme；不拦截这个跳转的第三方客户端什么都收不到，看起来就像坏了。
+
+按成功率排序的绕法：
+
+1. 换手机热点（或任何能解析 `newassets.hcaptcha.com` 的网络）完成一次，会话能用好几天；
+2. 等冷却结束再试一次，连续重试只会越陷越深；
+3. 先用官方客户端在同一账号上登录一次，再回来重试。
+
+记录这些，是因为这就是非官方客户端的真实处境：Proton 的登录路径是为自家应用设计的，
+第三方默认被当作可疑对象。
