@@ -109,7 +109,13 @@ fun HomeScreen(
                     Text(stringResource(R.string.action_disconnect))
                 }
             } else {
-                Button(onClick = { vm.connect() }, enabled = signedIn, modifier = Modifier.focusRequester(firstFocus)) {
+                // An expired token still allows a cached server list and a live
+                // certificate, so Connect must not be gated on isUsable.
+                Button(
+                    onClick = { vm.connect() },
+                    enabled = sessionInfo.loggedIn,
+                    modifier = Modifier.focusRequester(firstFocus),
+                ) {
                     Text(stringResource(R.string.action_connect))
                 }
             }
