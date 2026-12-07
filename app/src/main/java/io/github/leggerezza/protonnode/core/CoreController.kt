@@ -83,6 +83,11 @@ object CoreController {
             runCatching { Protonnode.setWebSession(cookie) }.map { }
         }
 
+    suspend fun setHumanVerification(token: String): Result<Unit> =
+        withContext(io) {
+            runCatching { Protonnode.setHumanVerification(token) }.map { }
+        }
+
     suspend fun setSession(json: String): Result<Unit> =
         withContext(io) {
             runCatching { Protonnode.setSession(json) }.map { }
