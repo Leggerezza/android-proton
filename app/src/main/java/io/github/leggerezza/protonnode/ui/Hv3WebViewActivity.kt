@@ -123,7 +123,13 @@ private fun Hv3View(
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.userAgentString = CHROME_UA
-                        webChromeClient = WebChromeClient()
+                        webChromeClient =
+                            object : WebChromeClient() {
+                                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                                    android.util.Log.i("Hv3", "console: " + msg?.message().orEmpty())
+                                    return true
+                                }
+                            }
                         webViewClient =
                             object : WebViewClient() {
                                 override fun onReceivedError(
@@ -132,8 +138,29 @@ private fun Hv3View(
                                     error: android.webkit.WebResourceError,
                                 ) {
                                     if (!request.isForMainFrame) return
+                                    android.util.Log.w("Hv3", "main frame error: " + request.url)
                                     android.util.Log.w("Hv3", "page load failed: " + error.description)
                                     loadError = error.description?.toString() ?: "unknown error"
+                                }
+
+                                override fun onReceivedHttpError(
+                                    view: WebView,
+                                    request: android.webkit.WebResourceRequest,
+                                    errorResponse: android.webkit.WebResourceResponse,
+                                ) {
+                                    if (request.isForMainFrame) {
+                                        android.util.Log.w(
+                                            "Hv3",
+                                            "http " + errorResponse.statusCode + " for " + request.url,
+                                        )
+                                    }
+                                }
+
+                                override fun onPageFinished(
+                                    view: WebView,
+                                    url: String,
+                                ) {
+                                    android.util.Log.i("Hv3", "page finished: " + url)
                                 }
                             }
                         addJavascriptInterface(
