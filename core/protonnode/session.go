@@ -25,6 +25,9 @@ type sessionJSON struct {
 	Email      string `json:"login_email,omitempty"`
 	DeviceName string `json:"device_name,omitempty"`
 	SeedB64    string `json:"ed25519_seed,omitempty"`
+	// HVToken is the HV3 solution from the WebView; the retried login request
+	// carries it as X-PM-Human-Verification-Token.
+	HVToken string `json:"hv_token,omitempty"`
 	// AuthCookie is the browser session cookie (AUTH-<uid>=…) captured from the
 	// in-app WebView. Proton accepts it in place of a Bearer token, so a web
 	// login works without SRP and without the 422/9001 challenge.

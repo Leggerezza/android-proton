@@ -91,6 +91,9 @@ type Client struct {
 	// authCookie is the browser session cookie (AUTH-<uid>=…) harvested from
 	// the in-app WebView; Proton accepts it where a Bearer token would go.
 	authCookie string
+	// hvToken is the human-verification token solved in the WebView; Proton wants
+	// it on the retried /auth request as X-PM-Human-Verification-Token.
+	hvToken string
 }
 
 // Options configures the API client.
@@ -280,6 +283,13 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any, auth
 	return err
 }
 
+// SetHumanVerificationToken installs the solved HV3 token.
+func (c *Client) SetHumanVerificationToken(token string) {
+	c.mu.Lock()
+	c.hvToken = token
+	c.mu.Unlock()
+}
+
 // SetAuthCookie installs (or clears) the WebView session cookie.
 func (c *Client) SetAuthCookie(cookie string) {
 	c.mu.Lock()
@@ -306,6 +316,9 @@ func (c *Client) doOnce(ctx context.Context, method, url string, body, out any, 
 	req.Header.Set("User-Agent", c.UserAgent)
 	if c.authCookie != "" {
 		req.Header.Set("Cookie", c.authCookie)
+	}
+	if c.hvToken != "" {
+		req.Header.Set("X-PM-Human-Verification-Token", c.hvToken)
 	}
 	if auth {
 		t := c.Tokens()

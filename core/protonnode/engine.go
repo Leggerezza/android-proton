@@ -98,6 +98,23 @@ func (e *engine) markAuthValid() {
 	e.mu.Unlock()
 }
 
+// SetHumanVerification stores the HV3 token solved in the WebView so the retried
+// login request carries X-PM-Human-Verification-Token.
+func (e *engine) SetHumanVerification(token string) error {
+	if strings.TrimSpace(token) == "" {
+		return errors.New("empty human verification token")
+	}
+	e.mu.Lock()
+	e.session.HVToken = token
+	if e.client != nil {
+		e.client.SetHumanVerificationToken(token)
+	}
+	e.mu.Unlock()
+	e.markSessionDirty()
+	e.logfOrNil("auth: human verification token stored")
+	return nil
+}
+
 // SetWebSession installs the cookie harvested from the WebView login and marks
 // the session usable: every API call will carry it instead of a Bearer token.
 func (e *engine) SetWebSession(cookie string) error {
@@ -203,6 +220,9 @@ func Init(cfgDir string) error {
 	if eng.session.Access != "" || eng.session.Refresh != "" {
 		c.SetTokens(eng.session.tokens())
 	}
+	if eng.session.HVToken != "" {
+		c.SetHumanVerificationToken(eng.session.HVToken)
+	}
 	if eng.session.AuthCookie != "" {
 		c.SetAuthCookie(eng.session.AuthCookie)
 	}
@@ -259,6 +279,13 @@ func Shutdown() {
 // SetSession installs a session previously exported with SessionJSON (the app
 // decrypts it with the Keystore key before calling this).
 // SetWebSession hands the WebView login cookie to the running engine.
+func SetHumanVerification(token string) error {
+	if eng == nil {
+		return errors.New("protonnode: not initialized")
+	}
+	return eng.SetHumanVerification(token)
+}
+
 func SetWebSession(cookie string) error {
 	if eng == nil {
 		return errors.New("protonnode: not initialized")
