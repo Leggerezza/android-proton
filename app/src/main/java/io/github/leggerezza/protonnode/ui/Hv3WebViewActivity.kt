@@ -83,7 +83,23 @@ private fun Hv3View(
                         settings.domStorageEnabled = true
                         settings.userAgentString = CHROME_UA
                         webChromeClient = WebChromeClient()
-                        webViewClient = WebViewClient()
+                        webViewClient =
+                            object : WebViewClient() {
+                                private var triedFallback = false
+
+                                override fun onReceivedError(
+                                    view: WebView,
+                                    request: android.webkit.WebResourceRequest,
+                                    error: android.webkit.WebResourceError,
+                                ) {
+                                    // The hv3 host differs per environment; if the first
+                                    // candidate does not resolve, try the other one once.
+                                    if (!triedFallback && url.contains("verify.proton.me")) {
+                                        triedFallback = true
+                                        view.loadUrl(url.replace("verify.proton.me", "verify.protonmail.ch"))
+                                    }
+                                }
+                            }
                         addJavascriptInterface(
                             object {
                                 @JavascriptInterface
