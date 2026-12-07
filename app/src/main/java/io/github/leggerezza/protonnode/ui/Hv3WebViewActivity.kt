@@ -19,10 +19,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -80,7 +83,29 @@ private fun Hv3View(
     simulate: Boolean,
     onSolved: (String, String) -> Unit,
 ) {
+    var loadError by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var reloadKey by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(0) }
     Column(Modifier.fillMaxSize().padding(8.dp)) {
+        loadError?.let { message ->
+            androidx.compose.material3.Card(Modifier.fillMaxWidth().padding(8.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(
+                        "验证页加载失败：$message",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "如果一直无法加载，请改用手机热点等网络后重试（hCaptcha 的静态资源在当前网络可能不可达）。",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            loadError = null
+                            reloadKey++
+                        },
+                    ) { Text("重试 / Retry") }
+                }
+            }
+        }
         Column(Modifier.weight(1f)) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -99,7 +124,18 @@ private fun Hv3View(
                         settings.domStorageEnabled = true
                         settings.userAgentString = CHROME_UA
                         webChromeClient = WebChromeClient()
-                        webViewClient = WebViewClient()
+                        webViewClient =
+                            object : WebViewClient() {
+                                override fun onReceivedError(
+                                    view: WebView,
+                                    request: android.webkit.WebResourceRequest,
+                                    error: android.webkit.WebResourceError,
+                                ) {
+                                    if (!request.isForMainFrame) return
+                                    android.util.Log.w("Hv3", "page load failed: " + error.description)
+                                    loadError = error.description?.toString() ?: "unknown error"
+                                }
+                            }
                         addJavascriptInterface(
                             object {
                                 @JavascriptInterface
@@ -125,6 +161,7 @@ private fun Hv3View(
                             "AndroidInterface",
                         )
                         loadUrl(url)
+                        tag = reloadKey
                     }
                 },
             )
