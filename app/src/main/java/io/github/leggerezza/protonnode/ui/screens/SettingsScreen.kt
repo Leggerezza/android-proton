@@ -245,6 +245,16 @@ private fun AccountPage(vm: NodeViewModel) {
     var sessionText by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     val savedMessage = stringResource(R.string.session_saved)
+    val webLogin =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+        ) { result ->
+            val cookie = result.data?.getStringExtra("cookie").orEmpty()
+            if (result.resultCode == android.app.Activity.RESULT_OK && cookie.isNotEmpty()) {
+                vm.setWebSession(cookie)
+                message = savedMessage
+            }
+        }
     val invalidMessage = stringResource(R.string.import_invalid)
 
     LaunchedEffect(loginUi.kind, loginUi.seconds) {
@@ -258,6 +268,14 @@ private fun AccountPage(vm: NodeViewModel) {
     }
 
     SessionStatusLine(sessionInfo, loginUi)
+    Button(
+        onClick = {
+            webLogin.launch(
+                android.content.Intent(context, io.github.leggerezza.protonnode.ui.WebViewLoginActivity::class.java),
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("通过网页登录 / Sign in via web") }
     if (sessionInfo.loggedIn) {
         OutlinedButton(onClick = { vm.logout() }) { Text(stringResource(R.string.settings_logout)) }
     }
