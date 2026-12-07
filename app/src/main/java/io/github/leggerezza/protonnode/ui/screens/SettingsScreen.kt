@@ -256,17 +256,6 @@ private fun AccountPage(vm: NodeViewModel) {
     var sessionText by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     val savedMessage = stringResource(R.string.session_saved)
-    val webLogin =
-        androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts
-                .StartActivityForResult(),
-        ) { result ->
-            val cookie = result.data?.getStringExtra("cookie").orEmpty()
-            if (result.resultCode == android.app.Activity.RESULT_OK && cookie.isNotEmpty()) {
-                vm.setWebSession(cookie)
-                message = savedMessage
-            }
-        }
     val invalidMessage = stringResource(R.string.import_invalid)
 
     LaunchedEffect(loginUi.kind, loginUi.seconds) {
@@ -280,14 +269,6 @@ private fun AccountPage(vm: NodeViewModel) {
     }
 
     SessionStatusLine(sessionInfo, loginUi)
-    Button(
-        onClick = {
-            webLogin.launch(
-                android.content.Intent(context, io.github.leggerezza.protonnode.ui.WebViewLoginActivity::class.java),
-            )
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("通过网页登录 / Sign in via web") }
     if (sessionInfo.loggedIn) {
         OutlinedButton(onClick = { vm.logout() }) { Text(stringResource(R.string.settings_logout)) }
     }
@@ -352,26 +333,10 @@ private fun AccountPage(vm: NodeViewModel) {
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
                 Text(
-                    stringResource(R.string.login_captcha_hint),
+                    "点下面的按钮在应用内完成验证（Proton 的防滥用挑战）。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://proton.me/support/appeal-abuse")),
-                            )
-                        }
-                    }) { Text(stringResource(R.string.login_captcha_support)) }
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://account.proton.me/login")),
-                            )
-                        }
-                    }) { Text(stringResource(R.string.login_captcha_web)) }
-                }
             }
         }
     }
@@ -383,22 +348,6 @@ private fun AccountPage(vm: NodeViewModel) {
     if (message.isNotEmpty()) {
         Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
-    var cookieText by remember { mutableStateOf("") }
-    OutlinedTextField(
-        value = cookieText,
-        onValueChange = { cookieText = it },
-        label = { Text("粘贴会话 Cookie (AUTH-…)") },
-        supportingText = { Text("桌面浏览器登录后，DevTools → Application → Cookies 复制") },
-        minLines = 2,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Button(
-        onClick = {
-            vm.setWebSession(cookieText.trim())
-            message = savedMessage
-        },
-        enabled = cookieText.trim().isNotEmpty(),
-    ) { Text("应用 Cookie") }
     val hvToken = Regex("\"HumanVerificationToken\":\"([^\"]+)\"").find(loginUi.detail)?.groupValues?.get(1)
     val hvLauncher =
         androidx.activity.compose.rememberLauncherForActivityResult(

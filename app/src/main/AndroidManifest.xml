@@ -62,10 +62,6 @@
                 android:resource="@xml/file_paths" />
         </provider>
             <activity
-            android:name=".ui.WebViewLoginActivity"
-            android:exported="false"
-            android:label="Proton web login" />
-            <activity
             android:name=".ui.Hv3WebViewActivity"
             android:exported="true"
             android:label="Proton verification" />

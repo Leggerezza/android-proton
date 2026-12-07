@@ -33,6 +33,11 @@ import io.github.leggerezza.protonnode.BuildConfig
 import org.json.JSONObject
 
 /** HV3 challenge: the Proton page solves the captcha and hands back a token. */
+// The HV3 page is served to desktop Chrome; the stock WebView UA gets a broken page.
+const val CHROME_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 class Hv3WebViewActivity : ComponentActivity() {
     companion object {
         const val EXTRA_BASE = "base"
