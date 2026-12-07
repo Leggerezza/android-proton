@@ -247,7 +247,8 @@ private fun AccountPage(vm: NodeViewModel) {
     val savedMessage = stringResource(R.string.session_saved)
     val webLogin =
         androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+            androidx.activity.result.contract.ActivityResultContracts
+                .StartActivityForResult(),
         ) { result ->
             val cookie = result.data?.getStringExtra("cookie").orEmpty()
             if (result.resultCode == android.app.Activity.RESULT_OK && cookie.isNotEmpty()) {
@@ -387,6 +388,35 @@ private fun AccountPage(vm: NodeViewModel) {
         },
         enabled = cookieText.trim().isNotEmpty(),
     ) { Text("应用 Cookie") }
+    val hvToken = Regex("\"HumanVerificationToken\":\"([^\"]+)\"").find(loginUi.detail)?.groupValues?.get(1)
+    val hvLauncher =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts
+                .StartActivityForResult(),
+        ) { result ->
+            val solved =
+                result.data
+                    ?.getStringExtra(
+                        io.github.leggerezza.protonnode.ui.Hv3WebViewActivity.RESULT_TOKEN,
+                    ).orEmpty()
+            if (result.resultCode == android.app.Activity.RESULT_OK && solved.isNotEmpty()) {
+                vm.setHumanVerification(solved, email, password, totp)
+            }
+        }
+    if (!hvToken.isNullOrEmpty()) {
+        Button(
+            onClick = {
+                hvLauncher.launch(
+                    android.content
+                        .Intent(
+                            context,
+                            io.github.leggerezza.protonnode.ui.Hv3WebViewActivity::class.java,
+                        ).putExtra(io.github.leggerezza.protonnode.ui.Hv3WebViewActivity.EXTRA_TOKEN, hvToken),
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("完成人机验证 / Solve CAPTCHA") }
+    }
     if (showSession) {
         AlertDialog(
             onDismissRequest = { showSession = false },

@@ -12,13 +12,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 
 /**
  * Web login: Proton's own page runs in a real WebView, so it carries a browser
@@ -57,7 +57,10 @@ const val CHROME_UA =
         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 @Composable
-private fun LoginWebView(ua: String, onSession: (String) -> Unit) {
+private fun LoginWebView(
+    ua: String,
+    onSession: (String) -> Unit,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.fillMaxSize().padding(8.dp)) {
         Column(Modifier.weight(1f)) {
@@ -69,7 +72,9 @@ private fun LoginWebView(ua: String, onSession: (String) -> Unit) {
                         settings.domStorageEnabled = true
                         settings.databaseEnabled = true
                         settings.userAgentString = ua.ifEmpty { CHROME_UA }
-                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        android.webkit.CookieManager
+                            .getInstance()
+                            .setAcceptThirdPartyCookies(this, true)
                         webChromeClient =
                             object : WebChromeClient() {
                                 override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
@@ -79,7 +84,10 @@ private fun LoginWebView(ua: String, onSession: (String) -> Unit) {
                             }
                         webViewClient =
                             object : WebViewClient() {
-                                override fun onPageFinished(view: WebView?, url: String?) {
+                                override fun onPageFinished(
+                                    view: WebView?,
+                                    url: String?,
+                                ) {
                                     val cookies = CookieManager.getInstance().getCookie(URL) ?: return
                                     if (cookies.contains("AUTH-")) onSession(cookies)
                                 }

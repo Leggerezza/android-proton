@@ -426,8 +426,14 @@ class NodeViewModel(
     private var suggestedFor = ""
 
     /** Switches to [name] and reconnects, keeping the choice as the new pin. */
+
     /** Accepts the WebView login cookie and refreshes the session view. */
-    fun setHumanVerification(token: String, email: String, password: String, totp: String) {
+    fun setHumanVerification(
+        token: String,
+        email: String,
+        password: String,
+        totp: String,
+    ) {
         viewModelScope.launch {
             CoreController.setHumanVerification(token)
             // Retry immediately: the token is now attached to /auth.

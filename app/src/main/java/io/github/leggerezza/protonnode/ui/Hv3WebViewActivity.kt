@@ -45,12 +45,15 @@ class Hv3WebViewActivity : ComponentActivity() {
         val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
         val methods = intent.getStringExtra(EXTRA_METHODS) ?: "captcha"
         val url =
-            Uri.parse(base).buildUpon()
+            Uri
+                .parse(base)
+                .buildUpon()
                 .appendQueryParameter("embed", "true")
                 .appendQueryParameter("token", token)
                 .appendQueryParameter("methods", methods)
                 .appendQueryParameter("darkMode", "false")
-                .build().toString()
+                .build()
+                .toString()
         setContent {
             MaterialTheme {
                 Hv3View(url) { hvToken, hvType ->
@@ -66,7 +69,10 @@ class Hv3WebViewActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Hv3View(url: String, onSolved: (String, String) -> Unit) {
+private fun Hv3View(
+    url: String,
+    onSolved: (String, String) -> Unit,
+) {
     Column(Modifier.fillMaxSize().padding(8.dp)) {
         Column(Modifier.weight(1f)) {
             AndroidView(
@@ -88,7 +94,10 @@ private fun Hv3View(url: String, onSolved: (String, String) -> Unit) {
                                         val token = payload.optString("token")
                                         if (token.isNotEmpty()) {
                                             val type = payload.optString("type").ifEmpty { "captcha" }
-                                            android.os.Handler(android.os.Looper.getMainLooper()).post { onSolved(token, type) }
+                                            android.os
+                                                .Handler(
+                                                    android.os.Looper.getMainLooper(),
+                                                ).post { onSolved(token, type) }
                                         }
                                     }
                                 }
