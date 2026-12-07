@@ -77,6 +77,12 @@ object CoreController {
             runCatching { Protonnode.sessionJSON() }.getOrNull()
         }
 
+    /** Installs the cookie harvested from the in-app WebView login. */
+    suspend fun setWebSession(cookie: String): Result<Unit> =
+        withContext(io) {
+            runCatching { Protonnode.setWebSession(cookie) }.map { }
+        }
+
     suspend fun setSession(json: String): Result<Unit> =
         withContext(io) {
             runCatching { Protonnode.setSession(json) }.map { }

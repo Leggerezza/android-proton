@@ -426,6 +426,15 @@ class NodeViewModel(
     private var suggestedFor = ""
 
     /** Switches to [name] and reconnects, keeping the choice as the new pin. */
+    /** Accepts the WebView login cookie and refreshes the session view. */
+    fun setWebSession(cookie: String) {
+        viewModelScope.launch {
+            CoreController.setWebSession(cookie)
+            refreshSession()
+            refreshStatus()
+        }
+    }
+
     fun useServer(name: String) {
         if (name.isEmpty()) return
         prefs.preferredServer = name
