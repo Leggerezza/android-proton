@@ -84,6 +84,8 @@ object Layout {
 
 @Composable
 fun ProtonApp(vm: NodeViewModel) {
+    // The core's rotating log lives in files/logs and is mirrored on demand.
+    LaunchedEffect(Unit) { vm.configureLogs() }
     var dest by remember { mutableStateOf(Dest.HOME) }
     val wide = Layout.widthClass(LocalConfiguration.current.screenWidthDp) > 0
 

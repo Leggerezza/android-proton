@@ -178,4 +178,11 @@
     <string name="login_captcha_hint">This build cannot render Proton\'s human-verification challenge yet. Sign in from the web or the official app once, then wait a few hours (or switch networks) and try again.</string>
     <string name="login_captcha_support">Why?</string>
     <string name="login_captcha_web">Open web login</string>
+    <string name="settings_logs">Logs &amp; storage</string>
+    <string name="settings_logs_hint">On-disk history and archives</string>
+    <string name="settings_logs_note">Rotates at 1 MiB and gzips the archive, keeping the last 12.</string>
+    <string name="settings_logs_mirror">Copy to Android/data</string>
+    <string name="settings_logs_clear">Clear recent logs</string>
+    <string name="settings_logs_cleared">Recent logs cleared</string>
+    <string name="settings_logs_mirrored">Copied files:</string>
 </resources>

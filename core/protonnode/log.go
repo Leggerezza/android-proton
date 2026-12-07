@@ -17,6 +17,8 @@ type ringLog struct {
 	next  int
 	full  bool
 	limit int
+	// sink is optional: when set, every line also lands in the rotating file.
+	sink *fileSink
 }
 
 func newRingLog(limit int) *ringLog {
@@ -86,6 +88,14 @@ func redact(s string) string {
 }
 
 func (r *ringLog) logf(format string, args ...any) {
-	line := time.Now().Format("15:04:05.000") + " " + fmt.Sprintf(format, args...)
-	r.add(redact(line))
+	now := time.Now()
+	line := now.Format("15:04:05.000") + " " + fmt.Sprintf(format, args...)
+	masked := redact(line)
+	r.add(masked)
+	r.mu.Lock()
+	sink := r.sink
+	r.mu.Unlock()
+	if sink != nil {
+		sink.write(now.Format("2006-01-02 ") + masked)
+	}
 }

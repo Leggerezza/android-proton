@@ -72,6 +72,7 @@ private enum class SettingsPage {
     BEHAVIOR,
     FLCLASH,
     ABOUT,
+    LOGS,
 }
 
 @Composable
@@ -142,6 +143,11 @@ private fun SettingsRoot(
                 onClick = { onOpen(SettingsPage.FLCLASH) },
             )
             CategoryRow(
+                title = stringResource(R.string.settings_logs),
+                summary = stringResource(R.string.settings_logs_hint),
+                onClick = { onOpen(SettingsPage.LOGS) },
+            )
+            CategoryRow(
                 title = stringResource(R.string.settings_section_about),
                 summary = stringResource(R.string.about_version_short, BuildConfig.VERSION_NAME),
                 onClick = { onOpen(SettingsPage.ABOUT) },
@@ -204,6 +210,7 @@ private fun SettingsDetail(
             SettingsPage.BEHAVIOR -> stringResource(R.string.settings_behavior)
             SettingsPage.FLCLASH -> stringResource(R.string.settings_flclash)
             SettingsPage.ABOUT -> stringResource(R.string.settings_section_about)
+            SettingsPage.LOGS -> stringResource(R.string.settings_logs)
         }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -227,6 +234,7 @@ private fun SettingsDetail(
                 SettingsPage.BEHAVIOR -> BehaviorPage(vm)
                 SettingsPage.FLCLASH -> FlClashPage(vm)
                 SettingsPage.ABOUT -> AboutPage()
+                SettingsPage.LOGS -> LogsPage(vm)
             }
         }
     }
@@ -780,6 +788,37 @@ private fun FlClashPage(vm: NodeViewModel) {
                 TextButton(onClick = { showImport = false }) { Text(stringResource(R.string.dialog_cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun LogsPage(vm: NodeViewModel) {
+    var message by remember { mutableStateOf("") }
+    val copied = stringResource(R.string.settings_logs_mirrored)
+    val cleared = stringResource(R.string.settings_logs_cleared)
+    Text(vm.logDir, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        vm.externalLogDir,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        stringResource(R.string.settings_logs_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = {
+            val n = vm.mirrorLogs()
+            message = "$copied ($n)"
+        }) { Text(stringResource(R.string.settings_logs_mirror)) }
+        OutlinedButton(onClick = {
+            vm.clearLogs()
+            message = cleared
+        }) { Text(stringResource(R.string.settings_logs_clear)) }
+    }
+    if (message.isNotEmpty()) {
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
 }
 

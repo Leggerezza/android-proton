@@ -426,6 +426,43 @@ class NodeViewModel(
     private var suggestedFor = ""
 
     /** Stores the HV3 token and retries the sign-in with it attached. */
+    /** Where the core writes node.log and its gzip archives. */
+    val logDir: String get() = java.io.File(app.filesDir, "logs").absolutePath
+
+    /** Android/data mirror, so a file manager can reach the history. */
+    val externalLogDir: String
+        get() = app.getExternalFilesDir("logs")?.absolutePath ?: logDir
+
+    fun configureLogs() {
+        viewModelScope.launch { CoreController.setLogDir(logDir) }
+    }
+
+    fun clearLogs() {
+        viewModelScope.launch {
+            CoreController.clearLogs()
+            loadLogs()
+        }
+    }
+
+    /** Copies the on-disk log files next to the app's external files dir. */
+    fun mirrorLogs(): Int {
+        val from = java.io.File(logDir)
+        val to = java.io.File(externalLogDir).apply { mkdirs() }
+        if (!from.isDirectory) return 0
+        var copied = 0
+        from.listFiles()?.forEach { file ->
+            if (file.isFile) {
+                runCatching {
+                    java.io.File(to, file.name).outputStream().use { out ->
+                        file.inputStream().use { it.copyTo(out) }
+                    }
+                    copied++
+                }
+            }
+        }
+        return copied
+    }
+
     fun setHumanVerification(
         token: String,
         email: String,

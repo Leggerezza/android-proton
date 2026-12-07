@@ -83,6 +83,19 @@ object CoreController {
             runCatching { Protonnode.setWebSession(cookie) }.map { }
         }
 
+    /** Starts the core's rotating on-disk log in [dir]. */
+    suspend fun setLogDir(dir: String): Result<Unit> =
+        withContext(io) {
+            runCatching { Protonnode.setLogDir(dir) }.map { }
+        }
+
+    suspend fun clearLogs(): Result<Unit> =
+        withContext(io) {
+            runCatching { Protonnode.clearLogs() }.map { }
+        }
+
+    suspend fun logFiles(): String = withContext(io) { runCatching { Protonnode.logFiles() }.getOrDefault("") }
+
     suspend fun setHumanVerification(token: String): Result<Unit> =
         withContext(io) {
             runCatching { Protonnode.setHumanVerification(token) }.map { }
