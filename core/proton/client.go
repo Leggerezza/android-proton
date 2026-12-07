@@ -319,6 +319,9 @@ func (c *Client) doOnce(ctx context.Context, method, url string, body, out any, 
 	}
 	if c.hvToken != "" {
 		req.Header.Set("X-PM-Human-Verification-Token", c.hvToken)
+		if strings.Contains(url, "/auth") {
+			c.Logf("auth: sending the human verification token")
+		}
 	}
 	if auth {
 		t := c.Tokens()
