@@ -2,6 +2,17 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/), generated with git-cliff.
 
+## 0.3.0 — 2026-12-07
+
+- **HV3 human verification**: when Proton answers 422/9001, the account page offers
+  "Solve CAPTCHA", which opens the HV3 page (https://verify.proton.me) in an in-app WebView.
+  The page talks to the app through the "AndroidInterface" bridge (same protocol as
+  protoncore), and the solved token rides the retried /auth request as
+  X-PM-Human-Verification-Token. Adapted from ProtonMail/protoncore_android (GPL-3.0), see NOTICE.
+- The HV3 page reports load failures with a retry, because hCaptcha's asset CDN
+  (newassets.hcaptcha.com) is unreachable on some networks.
+- Debug builds can exercise the bridge with EXTRA_SIMULATE=true.
+
 ## 0.2.6 — 2026-12-02
 
 - **Logs**: the list is selectable again (SelectionContainer) and a long press opens a menu with
