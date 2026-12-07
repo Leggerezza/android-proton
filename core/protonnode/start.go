@@ -474,6 +474,19 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 		e.mu.Unlock()
 		e.savePrefs()
 		e.logfOrNil("tunnel up in %dms (sni %s)", handshake, tun.ServerName())
+		// The tunnel is the only reliable path to Proton on an intercepted
+		// network, so keep the session alive from inside it.
+		keeperDone := make(chan struct{})
+		keeperCtx, keeperCancel := context.WithCancel(ctx)
+		e.keeperCancel = keeperCancel
+		go func() {
+			defer close(keeperDone)
+			e.keepSession(keeperCtx, tun, keeperDone)
+		}()
+		go func() {
+			<-keeperDone
+			_ = tun
+		}()
 		return nil
 	}
 	if lastErr == nil {

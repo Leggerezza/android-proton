@@ -90,6 +90,10 @@ type Options struct {
 	// TLS handshake still validates api.protonmail.ch's certificate. A poisoned
 	// or fake-ip DNS therefore cannot redirect the API.
 	APIIP string
+	// Dialer, when set, replaces the direct dialer for every API request. The
+	// node passes the tunnel here so token refreshes leave through Proton
+	// instead of the (possibly blocked) local network.
+	Dialer func(ctx context.Context, network, address string) (net.Conn, error)
 	// DNSServer ("1.1.1.1:53") replaces the system resolver for API lookups.
 	// Android's system resolver is not always usable from a Go process (and a
 	// local mihomo fake-ip DNS would hand us an unroutable address), so the
@@ -139,6 +143,11 @@ func Transport(opts Options) (*http.Transport, error) {
 		tr.TLSClientConfig = tr.TLSClientConfig.Clone()
 	}
 	tr.TLSClientConfig.NextProtos = []string{"http/1.1"}
+
+	if opts.Dialer != nil {
+		tr.DialContext = opts.Dialer
+		return tr, nil
+	}
 
 	dialer := &net.Dialer{Timeout: 15 * time.Second}
 	if opts.DNSServer != "" {

@@ -37,9 +37,10 @@ var (
 // process and PROMPT.md 5.2 specifies one tunnel per process, so a singleton is
 // the honest model (no hidden multi-instance state).
 type engine struct {
-	badEntries map[string]time.Time // entry IP -> cooldown until
-	latency    map[string]int64
-	mu         sync.Mutex
+	badEntries   map[string]time.Time // entry IP -> cooldown until
+	keeperCancel context.CancelFunc   // stops the in-tunnel session keeper
+	latency      map[string]int64
+	mu           sync.Mutex
 
 	store *store.Store
 	log   *ringLog
