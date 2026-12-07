@@ -237,9 +237,12 @@ private fun AccountPage(vm: NodeViewModel) {
     val context = LocalContext.current
     val sessionInfo by vm.session.collectAsStateWithLifecycle()
     val loginUi by vm.loginUi.collectAsStateWithLifecycle()
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var totp by remember { mutableStateOf("") }
+    var email by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf("") }
+    var password by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf("") }
+    var totp by androidx.compose.runtime.saveable
+        .rememberSaveable { mutableStateOf("") }
     var cooldown by remember { mutableStateOf(0L) }
     var showSession by remember { mutableStateOf(false) }
     var sessionText by remember { mutableStateOf("") }

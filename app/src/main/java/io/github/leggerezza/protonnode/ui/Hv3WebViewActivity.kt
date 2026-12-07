@@ -156,6 +156,25 @@ private fun Hv3View(
                                     }
                                 }
 
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView,
+                                    request: android.webkit.WebResourceRequest,
+                                ): Boolean {
+                                    val target = request.url.toString()
+                                    android.util.Log.i("Hv3", "navigate: " + target)
+                                    if (!target.startsWith("http")) {
+                                        val token = request.url.getQueryParameter("token")
+                                        if (!token.isNullOrEmpty()) {
+                                            val type = request.url.getQueryParameter("type") ?: "captcha"
+                                            android.os
+                                                .Handler(android.os.Looper.getMainLooper())
+                                                .post { onSolved(token, type) }
+                                        }
+                                        return true
+                                    }
+                                    return false
+                                }
+
                                 override fun onPageFinished(
                                     view: WebView,
                                     url: String,
