@@ -98,6 +98,25 @@ func (e *engine) markAuthValid() {
 	e.mu.Unlock()
 }
 
+// SetWebSession installs the cookie harvested from the WebView login and marks
+// the session usable: every API call will carry it instead of a Bearer token.
+func (e *engine) SetWebSession(cookie string) error {
+	if !strings.Contains(cookie, "AUTH-") {
+		return errors.New("that cookie does not carry a Proton session")
+	}
+	e.mu.Lock()
+	e.session.AuthCookie = cookie
+	if e.client != nil {
+		e.client.SetAuthCookie(cookie)
+	}
+	e.session.UpdatedAt = time.Now()
+	e.mu.Unlock()
+	e.markAuthValid()
+	e.markSessionDirty()
+	e.logfOrNil("session: web login accepted, API calls now use the browser cookie")
+	return nil
+}
+
 // markAuthExpired records that Proton rejected the session (401/2001).
 func (e *engine) markAuthExpired(err error) {
 	msg := "session expired"
@@ -179,6 +198,9 @@ func Init(cfgDir string) error {
 	if eng.session.Access != "" || eng.session.Refresh != "" {
 		c.SetTokens(eng.session.tokens())
 	}
+	if eng.session.AuthCookie != "" {
+		c.SetAuthCookie(eng.session.AuthCookie)
+	}
 	eng.logfOrNil("core: initialized (dir %s)", cfgDir)
 	return nil
 }
@@ -231,6 +253,15 @@ func Shutdown() {
 
 // SetSession installs a session previously exported with SessionJSON (the app
 // decrypts it with the Keystore key before calling this).
+// SetWebSession hands the WebView login cookie to the running engine.
+func SetWebSession(cookie string) error {
+	if eng == nil {
+		return errors.New("protonnode: not initialized")
+	}
+	return eng.SetWebSession(cookie)
+}
+
+// SetSession imports a session JSON produced elsewhere (debug builds only).
 func SetSession(jsonStr string) error {
 	if jsonStr == "" {
 		return errors.New("protonnode: empty session")

@@ -19,12 +19,16 @@ import (
 // It is the ONLY structure that contains a token or a private key, and it
 // never reaches the disk through this package (see store.Store docs).
 type sessionJSON struct {
-	UID         string              `json:"uid,omitempty"`
-	Access      string              `json:"access_token,omitempty"`
-	Refresh     string              `json:"refresh_token,omitempty"`
-	Email       string              `json:"login_email,omitempty"`
-	DeviceName  string              `json:"device_name,omitempty"`
-	SeedB64     string              `json:"ed25519_seed,omitempty"`
+	UID        string `json:"uid,omitempty"`
+	Access     string `json:"access_token,omitempty"`
+	Refresh    string `json:"refresh_token,omitempty"`
+	Email      string `json:"login_email,omitempty"`
+	DeviceName string `json:"device_name,omitempty"`
+	SeedB64    string `json:"ed25519_seed,omitempty"`
+	// AuthCookie is the browser session cookie (AUTH-<uid>=…) captured from the
+	// in-app WebView. Proton accepts it in place of a Bearer token, so a web
+	// login works without SRP and without the 422/9001 challenge.
+	AuthCookie  string              `json:"auth_cookie,omitempty"`
 	Certificate *proton.Certificate `json:"certificate,omitempty"`
 	LastServer  string              `json:"last_server,omitempty"`
 	UpdatedAt   time.Time           `json:"updated_at,omitempty"`
