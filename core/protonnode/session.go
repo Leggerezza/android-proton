@@ -103,6 +103,16 @@ func (s *sessionJSON) certificateFresh() bool {
 // ensureCertificate requests a new certificate when the cached one is missing,
 // stale or registered under another device name.
 func (e *engine) ensureCertificate(ctx context.Context) error {
+	return e.ensureCertificateWith(ctx, e.client)
+}
+
+// ensureCertificateWith is ensureCertificate against an explicit client. The
+// session keeper passes one whose dialer is the tunnel, so a renewal can leave
+// through Proton even when the local network cannot reach the API at all.
+func (e *engine) ensureCertificateWith(ctx context.Context, client *proton.Client) error {
+	if client == nil {
+		return errNotInitialized
+	}
 	kp, err := e.session.keyPair()
 	if err != nil {
 		return err
@@ -117,7 +127,7 @@ func (e *engine) ensureCertificate(ctx context.Context) error {
 		return err
 	}
 	e.logfOrNil("certificate: requesting a new one for device %s", e.session.DeviceName)
-	cert, err := e.client.RequestCertificate(ctx, pubPEM, e.session.DeviceName, proton.CertificateFeatures{})
+	cert, err := client.RequestCertificate(ctx, pubPEM, e.session.DeviceName, proton.CertificateFeatures{})
 	if err != nil && isFingerprintConflict(err) {
 		// Proton keeps a fingerprint per device; reusing a key that is already
 		// registered elsewhere fails with 409/2500 ("fingerprint conflict").
@@ -132,7 +142,7 @@ func (e *engine) ensureCertificate(ctx context.Context) error {
 		if pubPEM, err = kp.PublicKeyPEM(); err != nil {
 			return err
 		}
-		cert, err = e.client.RequestCertificate(ctx, pubPEM, e.session.DeviceName, proton.CertificateFeatures{})
+		cert, err = client.RequestCertificate(ctx, pubPEM, e.session.DeviceName, proton.CertificateFeatures{})
 	}
 	if err != nil {
 		return err

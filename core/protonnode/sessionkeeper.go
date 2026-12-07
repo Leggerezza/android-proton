@@ -35,6 +35,11 @@ func (e *engine) refreshThroughTunnel(ctx context.Context, t *tunnel.Tunnel) err
 	e.markSessionDirty()
 	e.markAuthValid()
 	e.logfOrNil("session: access token refreshed through the tunnel")
+	// The certificate has its own lifetime (days); renewing it here keeps it
+	// from ever expiring while the tunnel is the only way out.
+	if err := e.ensureCertificateWith(ctx, cl); err != nil {
+		e.logfOrNil("certificate: renewal through the tunnel failed: %v", err)
+	}
 	return nil
 }
 
