@@ -82,6 +82,10 @@ type Client struct {
 
 	refreshMu   sync.Mutex
 	lastRefresh time.Time
+
+	// authCookie is the browser session cookie (AUTH-<uid>=…) harvested from
+	// the in-app WebView; Proton accepts it where a Bearer token would go.
+	authCookie string
 }
 
 // Options configures the API client.
@@ -271,6 +275,13 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any, auth
 	return err
 }
 
+// SetAuthCookie installs (or clears) the WebView session cookie.
+func (c *Client) SetAuthCookie(cookie string) {
+	c.mu.Lock()
+	c.authCookie = cookie
+	c.mu.Unlock()
+}
+
 func (c *Client) doOnce(ctx context.Context, method, url string, body, out any, auth bool) error {
 	var reader io.Reader
 	if body != nil {
@@ -288,6 +299,9 @@ func (c *Client) doOnce(ctx context.Context, method, url string, body, out any, 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("x-pm-appversion", c.AppVersion)
 	req.Header.Set("User-Agent", c.UserAgent)
+	if c.authCookie != "" {
+		req.Header.Set("Cookie", c.authCookie)
+	}
 	if auth {
 		t := c.Tokens()
 		if t.Access != "" {
