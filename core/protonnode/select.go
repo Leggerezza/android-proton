@@ -4,6 +4,7 @@ package protonnode
 import (
 	"context"
 	"errors"
+	"github.com/leggerezza/android-proton/core/store"
 	"net"
 	"sort"
 	"strconv"
@@ -78,6 +79,19 @@ func (e *engine) servers(ctx context.Context) ([]proton.LogicalServer, error) {
 	e.mu.Unlock()
 	if c == nil {
 		return nil, errNotInitialized
+	}
+	// The API is routinely unreachable on the networks this node is built for.
+	// Waiting out its 30 s timeout before falling back made Connect look frozen,
+	// so a usable cache is served immediately and refreshed in the background.
+	if st != nil {
+		var cached serverCache
+		if rerr := st.ReadJSON(serverCacheFile, &cached); rerr == nil && len(cached.List) > 0 &&
+			time.Since(cached.At) < serverCacheMaxAge {
+			e.logfOrNil("servers: %d cached servers (%s old), refreshing in the background",
+				len(cached.List), time.Since(cached.At).Truncate(time.Minute))
+			go e.refreshServersAsync(c, st)
+			return cached.List, nil
+		}
 	}
 	list, err := c.Logicals(ctx)
 	if err == nil && len(list) > 0 {
@@ -258,3 +272,17 @@ func sortByScore(list []proton.LogicalServer) {
 }
 
 var _ = strings.TrimSpace
+
+// refreshServersAsync refreshes the cached list without blocking connect.
+func (e *engine) refreshServersAsync(c *proton.Client, st *store.Store) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	list, err := c.Logicals(ctx)
+	if err != nil || len(list) == 0 {
+		return
+	}
+	e.markAuthValid()
+	if werr := st.WriteJSON(serverCacheFile, &serverCache{At: time.Now(), List: list}); werr == nil {
+		e.logfOrNil("servers: background refresh stored %d servers", len(list))
+	}
+}
