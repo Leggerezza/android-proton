@@ -319,6 +319,18 @@ func (c *Client) doOnce(ctx context.Context, method, url string, body, out any, 
 
 	c.Logf("%s %s", method, url)
 	resp, err := c.HTTP.Do(req)
+	if err == nil {
+		// Proton rotates the AUTH cookie on responses; keeping the stale one would
+		// kill the session after a few calls, so fold the new value back in.
+		for _, sc := range resp.Header.Values("Set-Cookie") {
+			if strings.HasPrefix(sc, "AUTH-") {
+				if name, value, ok := strings.Cut(strings.SplitN(sc, ";", 2)[0], "="); ok {
+					c.SetAuthCookie(name + "=" + value)
+					c.Logf("session: cookie rotated to %s", name)
+				}
+			}
+		}
+	}
 	if err != nil {
 		return err
 	}
