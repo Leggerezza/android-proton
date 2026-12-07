@@ -175,7 +175,7 @@
     <string name="servers_sort_latency">Sort by latency</string>
     <string name="logs_select_all">Select all</string>
     <string name="login_captcha_title">Proton asks for a CAPTCHA</string>
-    <string name="login_captcha_hint">This build cannot render Proton's human-verification challenge yet. Sign in from the web or the official app once, then wait a few hours (or switch networks) and try again.</string>
+    <string name="login_captcha_hint">This build cannot render Proton\'s human-verification challenge yet. Sign in from the web or the official app once, then wait a few hours (or switch networks) and try again.</string>
     <string name="login_captcha_support">Why?</string>
     <string name="login_captcha_web">Open web login</string>
 </resources>
