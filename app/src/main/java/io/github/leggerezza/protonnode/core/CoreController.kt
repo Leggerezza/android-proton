@@ -96,9 +96,12 @@ object CoreController {
 
     suspend fun logFiles(): String = withContext(io) { runCatching { Protonnode.logFiles() }.getOrDefault("") }
 
-    suspend fun setHumanVerification(token: String): Result<Unit> =
+    suspend fun setHumanVerification(
+        token: String,
+        tokenType: String,
+    ): Result<Unit> =
         withContext(io) {
-            runCatching { Protonnode.setHumanVerification(token) }.map { }
+            runCatching { Protonnode.setHumanVerification(token, tokenType) }.map { }
         }
 
     suspend fun setSession(json: String): Result<Unit> =

@@ -410,8 +410,13 @@ private fun AccountPage(vm: NodeViewModel) {
                     ?.getStringExtra(
                         io.github.leggerezza.protonnode.ui.Hv3WebViewActivity.RESULT_TOKEN,
                     ).orEmpty()
+            val solvedType =
+                result.data
+                    ?.getStringExtra(
+                        io.github.leggerezza.protonnode.ui.Hv3WebViewActivity.RESULT_TYPE,
+                    ).orEmpty()
             if (result.resultCode == android.app.Activity.RESULT_OK && solved.isNotEmpty()) {
-                vm.setHumanVerification(solved, email, password, totp)
+                vm.setHumanVerification(solved, solvedType, email, password, totp)
             }
         }
     if (!hvToken.isNullOrEmpty()) {

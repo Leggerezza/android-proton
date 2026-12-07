@@ -100,14 +100,18 @@ func (e *engine) markAuthValid() {
 
 // SetHumanVerification stores the HV3 token solved in the WebView so the retried
 // login request carries X-PM-Human-Verification-Token.
-func (e *engine) SetHumanVerification(token string) error {
+func (e *engine) SetHumanVerification(token, tokenType string) error {
 	if strings.TrimSpace(token) == "" {
 		return errors.New("empty human verification token")
 	}
+	if strings.TrimSpace(tokenType) == "" {
+		tokenType = "captcha"
+	}
 	e.mu.Lock()
 	e.session.HVToken = token
+	e.session.HVType = tokenType
 	if e.client != nil {
-		e.client.SetHumanVerificationToken(token)
+		e.client.SetHumanVerification(token, tokenType)
 	}
 	e.mu.Unlock()
 	e.markSessionDirty()
@@ -221,7 +225,7 @@ func Init(cfgDir string) error {
 		c.SetTokens(eng.session.tokens())
 	}
 	if eng.session.HVToken != "" {
-		c.SetHumanVerificationToken(eng.session.HVToken)
+		c.SetHumanVerification(eng.session.HVToken, eng.session.HVType)
 	}
 	if eng.session.AuthCookie != "" {
 		c.SetAuthCookie(eng.session.AuthCookie)
@@ -279,11 +283,11 @@ func Shutdown() {
 // SetSession installs a session previously exported with SessionJSON (the app
 // decrypts it with the Keystore key before calling this).
 // SetWebSession hands the WebView login cookie to the running engine.
-func SetHumanVerification(token string) error {
+func SetHumanVerification(token, tokenType string) error {
 	if eng == nil {
 		return errors.New("protonnode: not initialized")
 	}
-	return eng.SetHumanVerification(token)
+	return eng.SetHumanVerification(token, tokenType)
 }
 
 func SetWebSession(cookie string) error {

@@ -94,6 +94,7 @@ type Client struct {
 	// hvToken is the human-verification token solved in the WebView; Proton wants
 	// it on the retried /auth request as X-PM-Human-Verification-Token.
 	hvToken string
+	hvType  string
 }
 
 // Options configures the API client.
@@ -283,10 +284,13 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any, auth
 	return err
 }
 
-// SetHumanVerificationToken installs the solved HV3 token.
-func (c *Client) SetHumanVerificationToken(token string) {
+// SetHumanVerification installs the solved HV3 token and its type: Proton wants
+// both x-pm-human-verification-token and x-pm-human-verification-token-type,
+// and ignores a token sent without the type (it answers 9001 again).
+func (c *Client) SetHumanVerification(token, tokenType string) {
 	c.mu.Lock()
 	c.hvToken = token
+	c.hvType = tokenType
 	c.mu.Unlock()
 }
 
@@ -318,7 +322,10 @@ func (c *Client) doOnce(ctx context.Context, method, url string, body, out any, 
 		req.Header.Set("Cookie", c.authCookie)
 	}
 	if c.hvToken != "" {
-		req.Header.Set("X-PM-Human-Verification-Token", c.hvToken)
+		req.Header.Set("x-pm-human-verification-token", c.hvToken)
+		if c.hvType != "" {
+			req.Header.Set("x-pm-human-verification-token-type", c.hvType)
+		}
 		if strings.Contains(url, "/auth") {
 			c.Logf("auth: sending the human verification token")
 		}

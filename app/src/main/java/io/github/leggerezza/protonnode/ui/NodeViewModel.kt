@@ -465,12 +465,13 @@ class NodeViewModel(
 
     fun setHumanVerification(
         token: String,
+        tokenType: String,
         email: String,
         password: String,
         totp: String,
     ) {
         viewModelScope.launch {
-            CoreController.setHumanVerification(token)
+            CoreController.setHumanVerification(token, tokenType.ifEmpty { "captcha" })
             // Retry immediately: the token is now attached to /auth.
             signIn(email, password, totp)
         }
