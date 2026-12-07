@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 
 /**
@@ -74,6 +75,13 @@ private fun LoginWebView(ua: String, onSession: (String) -> Unit) {
                 },
             )
         }
+        androidx.compose.material3.Button(
+            onClick = {
+                val cookies = CookieManager.getInstance().getCookie(URL).orEmpty()
+                if (cookies.isNotEmpty()) onSession(cookies)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("我已完成登录") }
         Text(
             "登录成功后会自动返回",
             style = androidx.compose.material3.MaterialTheme.typography.labelSmall,

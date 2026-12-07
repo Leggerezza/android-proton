@@ -101,8 +101,13 @@ func (e *engine) markAuthValid() {
 // SetWebSession installs the cookie harvested from the WebView login and marks
 // the session usable: every API call will carry it instead of a Bearer token.
 func (e *engine) SetWebSession(cookie string) error {
+	if strings.TrimSpace(cookie) == "" {
+		return errors.New("the WebView returned no cookie")
+	}
 	if !strings.Contains(cookie, "AUTH-") {
-		return errors.New("that cookie does not carry a Proton session")
+		// Proton may name the session cookie differently; keep it and let the
+		// next API call decide, instead of refusing a session the web view holds.
+		e.logfOrNil("session: cookie has no AUTH- prefix, trying it anyway")
 	}
 	e.mu.Lock()
 	e.session.AuthCookie = cookie

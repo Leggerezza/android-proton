@@ -40,8 +40,8 @@ android {
         applicationId = "io.github.leggerezza.protonnode"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.2.7"
+        versionCode = 19
+        versionName = "0.2.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
