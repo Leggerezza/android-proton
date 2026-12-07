@@ -425,9 +425,7 @@ class NodeViewModel(
     val suggestion: StateFlow<String?> = _suggestion.asStateFlow()
     private var suggestedFor = ""
 
-    /** Switches to [name] and reconnects, keeping the choice as the new pin. */
-
-    /** Accepts the WebView login cookie and refreshes the session view. */
+    /** Stores the HV3 token and retries the sign-in with it attached. */
     fun setHumanVerification(
         token: String,
         email: String,
@@ -449,6 +447,7 @@ class NodeViewModel(
         }
     }
 
+    /** Switches to [name] and reconnects, keeping the choice as the new pin. */
     fun useServer(name: String) {
         if (name.isEmpty()) return
         prefs.preferredServer = name

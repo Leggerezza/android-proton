@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import io.github.leggerezza.protonnode.BuildConfig
 import org.json.JSONObject
 
 /** HV3 challenge: the Proton page solves the captcha and hands back a token. */
@@ -37,6 +38,9 @@ class Hv3WebViewActivity : ComponentActivity() {
         const val RESULT_TOKEN = "hv_token"
         const val RESULT_TYPE = "hv_type"
         const val DEFAULT_BASE = "https://verify.proton.me"
+
+        /** Debug only: fires a synthetic success message to exercise the bridge. */
+        const val EXTRA_SIMULATE = "simulate"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,9 +58,11 @@ class Hv3WebViewActivity : ComponentActivity() {
                 .appendQueryParameter("darkMode", "false")
                 .build()
                 .toString()
+        // The self-test hook exists only in debug builds.
+        val simulate = BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_SIMULATE, false)
         setContent {
             MaterialTheme {
-                Hv3View(url) { hvToken, hvType ->
+                Hv3View(url, simulate) { hvToken, hvType ->
                     setResult(
                         Activity.RESULT_OK,
                         Intent().putExtra(RESULT_TOKEN, hvToken).putExtra(RESULT_TYPE, hvType),
@@ -71,6 +77,7 @@ class Hv3WebViewActivity : ComponentActivity() {
 @Composable
 private fun Hv3View(
     url: String,
+    simulate: Boolean,
     onSolved: (String, String) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().padding(8.dp)) {
@@ -79,6 +86,15 @@ private fun Hv3View(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        if (simulate) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                evaluateJavascript(
+                                    "AndroidInterface.dispatch(JSON.stringify({type:'success'," +
+                                        "payload:{type:'captcha',token:'SIMULATED-TOKEN'}}))",
+                                    null,
+                                )
+                            }, 3000)
+                        }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.userAgentString = CHROME_UA
@@ -92,6 +108,10 @@ private fun Hv3View(
                                         val json = JSONObject(response)
                                         val payload = json.optJSONObject("payload") ?: return@runCatching
                                         val token = payload.optString("token")
+                                        android.util.Log.i(
+                                            "Hv3",
+                                            "dispatch token=" + token + " type=" + payload.optString("type"),
+                                        )
                                         if (token.isNotEmpty()) {
                                             val type = payload.optString("type").ifEmpty { "captcha" }
                                             android.os
