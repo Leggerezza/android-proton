@@ -67,7 +67,7 @@
             android:label="Proton web login" />
             <activity
             android:name=".ui.Hv3WebViewActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="Proton verification" />
     </application>
 
