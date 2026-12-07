@@ -90,6 +90,12 @@ gomobile bind -target=android/arm64 -androidapi 26 -o ../app/libs/core.aar ./pro
 For an emulator: `gomobile bind -target=android/amd64 ... -o app/libs/core-x86_64.aar` and
 `./gradlew :app:assembleDebug -PemulatorAbi=x86_64`. Never ship the emulator AAR.
 
+## Third-party notices
+
+The HV3 (human verification) flow follows Proton's open-source clients and is
+adapted from `ProtonMail/protoncore_android` and `ProtonVPN/android-app`
+(both GPL-3.0). Details, file paths and attribution are in [NOTICE](NOTICE).
+
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).

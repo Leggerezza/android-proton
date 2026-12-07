@@ -1,9 +1,36 @@
-This project implements the ProtonVPN "Stealth" transport, derived from:
+Proton Node — third-party notices
+==================================
 
-- ProtonVPN/wireguard-go (conn/bind_std_tcp.go, conn/tcp_tls_utils.go,
-  conn/server_name_utils) - Copyright (c) 2022-2025 Proton AG, GPL-3.0-or-later
-- ProtonVPN/go-vpn-lib (ed25519 ToX25519) - Copyright (c) 2021 Proton AG, GPL-3.0
-- proton-sidecar (this workspace's Windows implementation) - GPL-3.0-or-later
+This project is licensed under GPL-3.0-or-later (see LICENSE).
 
-WireGuard is a registered trademark of Jason A. Donenfeld. This project uses
-the official golang.zx2c4.com/wireguard library.
+It implements the Proton VPN Stealth transport independently, but the human
+verification (HV3) flow was adapted from Proton's own open-source clients. The
+following sources are GPL-3.0 and their protocols/constants were used as the
+reference implementation:
+
+1. ProtonMail/protoncore_android (GPL-3.0)
+   - human-verification/presentation/src/main/kotlin/me/proton/core/humanverification/
+       presentation/ui/hv3/HV3DialogFragment.kt
+       presentation/viewmodel/hv3/HV3ViewModel.kt
+       presentation/ui/hv3/HV3ResponseMessage.kt
+   Used for: the HV3 page URL shape ("<hv3Url>?embed=true&token=…&methods=…"),
+   the "AndroidInterface" JavaScript bridge, and the response payload
+   ({type, payload:{token, type}}).
+   Adapted in: app/src/main/java/io/github/leggerezza/protonnode/ui/Hv3WebViewActivity.kt
+
+2. ProtonVPN/android-app (GPL-3.0)
+   - app/src/main/java/com/protonvpn/android/di/HumanVerificationModule.kt
+   - app/src/main/java/com/protonvpn/android/api/VpnHumanVerificationListener.kt
+   Used for: wiring the human-verification provider and understanding which
+   request header carries the solved token (X-PM-Human-Verification-Token).
+
+3. plugins/environment-configuration (inside protoncore_android)
+   - src/main/kotlin/configuration/EnvironmentConfigSettings.kt
+   Used for: the "https://verify.<host>" default for hv3Url.
+
+Copyright (c) Proton AG for the adapted protocol details and code fragments.
+No Proton source code is bundled verbatim beyond the protocol constants and the
+small bridge described above; each adapted file carries a header comment.
+
+Other dependencies keep their own licenses (AndroidX, Kotlin, Compose,
+wireguard-go, gVisor, uTLS — see the module manifests).
