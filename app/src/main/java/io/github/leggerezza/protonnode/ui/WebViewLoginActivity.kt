@@ -50,6 +50,12 @@ class WebViewLoginActivity : ComponentActivity() {
 
 private const val URL = "https://account.proton.me/login"
 
+// Proton serves a broken page to the stock Android WebView UA, so the field and
+// the WebView share one desktop Chrome UA.
+const val CHROME_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 @Composable
 private fun LoginWebView(ua: String, onSession: (String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -61,8 +67,16 @@ private fun LoginWebView(ua: String, onSession: (String) -> Unit) {
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        if (ua.isNotEmpty()) settings.userAgentString = ua
-                        webChromeClient = WebChromeClient()
+                        settings.databaseEnabled = true
+                        settings.userAgentString = ua.ifEmpty { CHROME_UA }
+                        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webChromeClient =
+                            object : WebChromeClient() {
+                                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                                    android.util.Log.i("WebLogin", msg?.message().orEmpty())
+                                    return true
+                                }
+                            }
                         webViewClient =
                             object : WebViewClient() {
                                 override fun onPageFinished(view: WebView?, url: String?) {

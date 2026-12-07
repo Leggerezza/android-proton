@@ -371,6 +371,22 @@ private fun AccountPage(vm: NodeViewModel) {
     if (message.isNotEmpty()) {
         Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
+    var cookieText by remember { mutableStateOf("") }
+    OutlinedTextField(
+        value = cookieText,
+        onValueChange = { cookieText = it },
+        label = { Text("粘贴会话 Cookie (AUTH-…)") },
+        supportingText = { Text("桌面浏览器登录后，DevTools → Application → Cookies 复制") },
+        minLines = 2,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Button(
+        onClick = {
+            vm.setWebSession(cookieText.trim())
+            message = savedMessage
+        },
+        enabled = cookieText.trim().isNotEmpty(),
+    ) { Text("应用 Cookie") }
     if (showSession) {
         AlertDialog(
             onDismissRequest = { showSession = false },
