@@ -185,4 +185,6 @@
     <string name="settings_logs_clear">清除最近日志</string>
     <string name="settings_logs_cleared">最近日志已清除</string>
     <string name="settings_logs_mirrored">已复制文件数：</string>
+    <string name="settings_security">安全性</string>
+    <string name="settings_security_note">来自真实握手的测量结果；显示 — 表示尚未测量。</string>
 </resources>

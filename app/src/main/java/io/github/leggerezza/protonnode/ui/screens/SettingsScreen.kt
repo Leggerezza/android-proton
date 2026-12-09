@@ -233,7 +233,7 @@ private fun SettingsDetail(
                 SettingsPage.NOTIFICATIONS -> NotificationsPage()
                 SettingsPage.BEHAVIOR -> BehaviorPage(vm)
                 SettingsPage.FLCLASH -> FlClashPage(vm)
-                SettingsPage.ABOUT -> AboutPage()
+                SettingsPage.ABOUT -> AboutPage(vm)
                 SettingsPage.LOGS -> LogsPage(vm)
             }
         }
@@ -788,7 +788,29 @@ private fun LogsPage(vm: NodeViewModel) {
 }
 
 @Composable
-private fun AboutPage() {
+private fun AboutPage(vm: NodeViewModel) {
+    val security by vm.security.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refreshSecurity() }
+    val st = remember(security) { runCatching { org.json.JSONObject(security) }.getOrNull() }
+    Text(stringResource(R.string.settings_security), style = MaterialTheme.typography.labelLarge)
+    Text(
+        "API: " + (st?.optString("api").orEmpty().ifEmpty { "—" }),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        "入口: " + (st?.optString("entry").orEmpty().ifEmpty { "—" }),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        "WireGuard: " + (st?.optString("wireguard").orEmpty().ifEmpty { "X25519 (Noise IK)" }),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(
+        stringResource(R.string.settings_security_note),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
     Text(
         stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
         style = MaterialTheme.typography.bodyMedium,

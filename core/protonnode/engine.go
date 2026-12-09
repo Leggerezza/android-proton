@@ -40,6 +40,8 @@ type engine struct {
 	pins         certPins
 	kexLogged    map[string]bool
 	apiGroup     string
+	entryGroup   string
+	entryGroupIP string
 	badEntries   map[string]time.Time // entry IP -> cooldown until
 	keeperCancel context.CancelFunc   // stops the in-tunnel session keeper
 	latency      map[string]int64
@@ -716,3 +718,15 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 }
 
 func pid() int { return os.Getpid() }
+
+// stopKeeper cancels the session keeper, if any. Called when a tunnel is lost or
+// replaced: a keeper probing a closed tunnel only produced "no route to host".
+func (e *engine) stopKeeper() {
+	e.mu.Lock()
+	cancel := e.keeperCancel
+	e.keeperCancel = nil
+	e.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}

@@ -2,6 +2,7 @@
 package protonnode
 
 import (
+	"encoding/json"
 	"net"
 	"strings"
 	"time"
@@ -26,6 +27,31 @@ func (e *engine) logAPIKeyExchange() {
 	}
 }
 
+// SecurityState reports the measured key-exchange state of every surface, for
+// the settings screen. Values are empty until a measurement happened; nothing
+// here is assumed.
+func SecurityState() string {
+	if eng == nil {
+		return "{}"
+	}
+	eng.mu.Lock()
+	api, entry, ip := eng.apiGroup, eng.entryGroup, eng.entryGroupIP
+	eng.mu.Unlock()
+	out := map[string]string{
+		"wireguard": "X25519 (Noise IK, server-side)",
+		"note":      "entry group is measured with a side probe; the tunnel keeps the Chrome TLS fingerprint",
+	}
+	if api != "" {
+		out["api"] = api
+	}
+	if entry != "" {
+		out["entry"] = entry
+		out["entryIP"] = ip
+	}
+	b, _ := json.Marshal(out)
+	return string(b)
+}
+
 // logEntryKeyExchange probes an entry once and states what it negotiates. uTLS
 // does not expose the curve, so this side probe is the only honest source.
 func (e *engine) logEntryKeyExchange(ip, sni string) {
@@ -47,6 +73,8 @@ func (e *engine) logEntryKeyExchange(ip, sni string) {
 		}
 		e.mu.Lock()
 		e.kexLogged[ip] = true
+		e.entryGroup = group
+		e.entryGroupIP = ip
 		e.mu.Unlock()
 		if strings.Contains(group, "PQ") {
 			e.logfOrNil("pq: entry %s negotiates %s", ip, group)

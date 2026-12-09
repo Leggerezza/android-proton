@@ -134,6 +134,10 @@ class NodeViewModel(
     }
 
     /** Called by the screens that show live numbers; cheap and safe to call often. */
+    suspend fun refreshSecurity() {
+        _security.value = CoreController.securityState()
+    }
+
     fun tick() {
         viewModelScope.launch {
             refreshStatus()
@@ -144,6 +148,9 @@ class NodeViewModel(
     private suspend fun refreshSession() {
         _session.value = SessionInfo.from(CoreController.sessionState())
     }
+
+    private val _security = MutableStateFlow("{}")
+    val security: StateFlow<String> = _security.asStateFlow()
 
     private val _measuring = MutableStateFlow(false)
     val measuring: StateFlow<Boolean> = _measuring.asStateFlow()

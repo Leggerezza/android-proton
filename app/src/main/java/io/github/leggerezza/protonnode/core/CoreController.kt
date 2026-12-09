@@ -84,6 +84,11 @@ object CoreController {
         }
 
     /** Starts the core's rotating on-disk log in [dir]. */
+
+    /** Measured key-exchange state per surface (JSON, see protonnode.SecurityState). */
+    suspend fun securityState(): String =
+        withContext(io) { runCatching { Protonnode.securityState() }.getOrDefault("{}") }
+
     suspend fun clearCertPins(): Result<Unit> =
         withContext(io) {
             runCatching { Protonnode.clearCertPins() }.map { }

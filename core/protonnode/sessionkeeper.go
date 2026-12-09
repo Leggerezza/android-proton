@@ -52,13 +52,11 @@ func (e *engine) refreshThroughTunnel(ctx context.Context, t *tunnel.Tunnel) err
 
 // keepSession runs while a tunnel is up and renews the token on its own, so an
 // expired session no longer forces the user to sign in again by hand.
-func (e *engine) keepSession(ctx context.Context, t *tunnel.Tunnel, done <-chan struct{}) {
+func (e *engine) keepSession(ctx context.Context, t *tunnel.Tunnel) {
 	ticker := time.NewTicker(refreshEvery)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-done:
-			return
 		case <-ctx.Done():
 			return
 		case <-ticker.C:

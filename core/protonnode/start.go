@@ -500,17 +500,12 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 		e.logfOrNil("tunnel up in %dms (sni %s)", handshake, tun.ServerName())
 		// The tunnel is the only reliable path to Proton on an intercepted
 		// network, so keep the session alive from inside it.
-		keeperDone := make(chan struct{})
+		e.stopKeeper()
 		keeperCtx, keeperCancel := context.WithCancel(ctx)
+		e.mu.Lock()
 		e.keeperCancel = keeperCancel
-		go func() {
-			defer close(keeperDone)
-			e.keepSession(keeperCtx, tun, keeperDone)
-		}()
-		go func() {
-			<-keeperDone
-			_ = tun
-		}()
+		e.mu.Unlock()
+		go e.keepSession(keeperCtx, tun)
 		return nil
 	}
 	if lastErr == nil {
@@ -522,6 +517,7 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 // serve runs SOCKS5 on the loopback interface and watches the tunnel. It
 // returns when the tunnel is judged dead or ctx is cancelled.
 func (e *engine) serve(ctx context.Context, run *runState) error {
+	defer e.stopKeeper()
 	run.mu.Lock()
 	tun := run.tun
 	port := run.cfg.SocksPort
