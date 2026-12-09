@@ -140,6 +140,8 @@ login path for its own apps, and a third-party one is treated as suspicious by d
 
 ## Post-quantum status (measured, not assumed)
 
+See [docs/POST-QUANTUM.md](docs/POST-QUANTUM.md) for reproduction steps and the raw numbers.
+
 Everything here is tied to a measurement; the probe is `core/cmd/pqprobe`.
 ```
 core/cmd/pqprobe -entries 156.146.54.81:443 -snis www.microsoft.com

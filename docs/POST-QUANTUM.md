@@ -1,0 +1,59 @@
+# Post-quantum status
+
+Everything below is measured, not assumed. Reproduce with `core/cmd/pqprobe`:
+
+```bash
+cd core
+go run ./cmd/pqprobe -entries 156.146.54.81:443 -snis www.microsoft.com
+go run ./cmd/pqprobe -entries api.protonmail.ch:443 -snis api.protonmail.ch
+```
+
+## Measurements (2026-12)
+
+| Surface | Negotiated group | Controlled by |
+|---|---|---|
+| Proton API (`api.protonmail.ch`) | **X25519MLKEM768 (PQ hybrid)** | client offers it, Proton accepts |
+| Stealth entry (TLS 1.3 to the VPN server) | X25519 (classical) | **server** — Proton's terminator offers no ML-KEM |
+| WireGuard (UDP and the Stealth payload) | X25519 (Noise IK) | **server** — no PQ WireGuard exists |
+
+On-device evidence (Settings → About → Re-measure):
+
+```
+API: X25519MLKEM768 (PQ hybrid)
+入口: X25519 (classical)
+WireGuard: X25519 (Noise IK, server-side)
+```
+
+and in an exported log:
+
+```
+# security.api: X25519MLKEM768 (PQ hybrid)
+# security.entry: X25519 (classical)
+# security.wireguard: X25519 (Noise IK, server-side)
+```
+
+## What the client does
+
+- `core/proton/client.go` pins `CurvePreferences{X25519MLKEM768, X25519, P256}` for the API
+  transport and records the negotiated group in `VerifyConnection`.
+- The Stealth handshake keeps the uTLS Chrome fingerprint. That fingerprint already advertises
+  `X25519MLKEM768` (`TestChromeHelloOffersPQ` asserts group 4588 is in `supported_groups`), and
+  uTLS v1.8.2 implements the hybrid.
+- `protonnode.SecurityState()` exposes the measured values; `MeasureNow()` performs a
+  certificate-validating TLS probe so the value exists before anyone signs in.
+- The measured state is persisted in `files/core/security.json` and copied into every exported
+  diagnostic log.
+
+## What is not claimed
+
+- The tunnel is **not** post-quantum: Proton's Stealth terminator chooses classical X25519, and
+  WireGuard's Noise IK has no PQ variant. Any claim of a PQ tunnel would be false.
+- The client does **not** invent cryptography: ML-KEM comes from Go's TLS 1.3 implementation and
+  uTLS's hybrid group support.
+- No PSK handling is changed; the WireGuard preshared key is Proton's server configuration.
+
+## Downgrade behaviour
+
+The client prefers the hybrid group but accepts classical X25519 so it keeps working on servers
+that have not enabled ML-KEM. This is not silent: the negotiated group is logged and shown in the
+UI on every new measurement.
