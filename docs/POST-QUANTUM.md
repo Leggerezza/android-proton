@@ -44,6 +44,18 @@ and in an exported log:
 - The measured state is persisted in `files/core/security.json` and copied into every exported
   diagnostic log.
 
+## Readiness proof
+
+```
+TestChromeHelloOffersPQ                  → supported_groups includes 4588
+TestChromeHelloNegotiatesPQWhenServerSupportsIt
+    → uTLS Chrome hello negotiated X25519MLKEM768 with a PQ-capable server
+```
+
+The second test runs a local TLS 1.3 server that only offers X25519MLKEM768 and shows the
+Chrome-fingerprinted client negotiating the hybrid group. The Stealth entry is classical purely
+because Proton's terminator does not offer the group — not because the client cannot use it.
+
 ## What is not claimed
 
 - The tunnel is **not** post-quantum: Proton's Stealth terminator chooses classical X25519, and
