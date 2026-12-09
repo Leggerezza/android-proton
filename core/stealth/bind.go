@@ -85,7 +85,11 @@ type Bind struct {
 	addr  string
 	snis  []string
 	sniAt int
-	ep    *Endpoint
+	// Learning state: failures per SNI and consecutive TLS failures, so a dead
+	// entry stops burning ten handshakes at five seconds each.
+	sniFails map[string]int
+	tlsFails int
+	ep       *Endpoint
 
 	connMu sync.Mutex
 	tcp    net.Conn
@@ -165,8 +169,24 @@ func (b *Bind) currentSNI() string {
 // rotateSNI moves to the next name in the pool; called after a failed TLS
 // handshake, which in mainland China usually means the SNI is blacklisted.
 func (b *Bind) rotateSNI() {
-	if len(b.snis) > 1 {
-		b.sniAt = (b.sniAt + 1) % len(b.snis)
+	if len(b.snis) <= 1 {
+		return
+	}
+	// Pick the untried/least-failing name instead of blindly rotating: on some
+	// networks only one of the pool's domains gets through.
+	best, bestFails := -1, 0
+	for i := 1; i <= len(b.snis); i++ {
+		idx := (b.sniAt + i) % len(b.snis)
+		f := b.sniFails[b.snis[idx]]
+		if best == -1 || f < bestFails {
+			best, bestFails = idx, f
+		}
+		if f == 0 {
+			break
+		}
+	}
+	if best >= 0 {
+		b.sniAt = best
 	}
 }
 
@@ -296,12 +316,20 @@ func (b *Bind) getConn() (net.Conn, error) {
 		_ = uc.Close()
 		b.tcp = nil
 		b.tls = nil
+		b.noteSNIFailure(sni)
 		b.rotateSNI()
+		b.tlsFails++
+		if b.tlsFails >= maxTLSFailsPerEntry {
+			b.cfg.Logf("stealth: giving up on %s after %d failed handshakes", b.addr, b.tlsFails)
+			return nil, fmt.Errorf("stealth: %d TLS handshakes failed for %s: %w", b.tlsFails, b.addr, err)
+		}
 		b.cfg.Logf("stealth: TLS handshake with %s failed using sni %q (%v); next attempt uses %q",
 			b.addr, sni, err, b.currentSNI())
 		return nil, fmt.Errorf("stealth: TLS handshake with %s (sni %s): %w", b.addr, sni, err)
 	}
 	_ = uc.SetDeadline(time.Time{})
+	b.tlsFails = 0
+	b.noteSNISuccess(sni)
 	if err := b.checkPin(uc); err != nil {
 		_ = uc.Close()
 		b.tcp = nil
@@ -408,4 +436,24 @@ func (b *Bind) host() string {
 		return h
 	}
 	return b.addr
+}
+
+// maxTLSFailsPerEntry: after this many handshakes the entry is treated as dead
+// instead of rotating through the whole SNI pool (10 x 5 s worst case).
+const maxTLSFailsPerEntry = 3
+
+func (b *Bind) noteSNIFailure(sni string) {
+	if b.sniFails == nil {
+		b.sniFails = map[string]int{}
+	}
+	b.sniFails[sni]++
+}
+
+func (b *Bind) noteSNISuccess(sni string) {
+	if b.sniFails == nil {
+		return
+	}
+	if n := b.sniFails[sni]; n > 0 {
+		b.sniFails[sni] = n - 1
+	}
 }

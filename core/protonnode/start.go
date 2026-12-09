@@ -360,9 +360,18 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 				e.logfOrNil("pinned server %s unreachable, falling back to automatic selection", run.cfg.Server)
 				run.cfg.Server = ""
 			}
-			if run.cfg.Transport == tunnel.TransportUDP {
+			// The two transports fail for different reasons (UDP is blocked on some
+			// networks, TCP/TLS on others), so switch in both directions instead of
+			// retrying the same one forever.
+			switch run.cfg.Transport {
+			case tunnel.TransportUDP:
 				e.logfOrNil("transport: UDP handshake failed, falling back to Stealth")
 				run.cfg.Transport = tunnel.TransportStealth
+			case tunnel.TransportStealth:
+				if sameServerFailures >= 2 {
+					e.logfOrNil("transport: Stealth handshakes keep failing, trying UDP")
+					run.cfg.Transport = tunnel.TransportUDP
+				}
 			}
 			continue
 		}
