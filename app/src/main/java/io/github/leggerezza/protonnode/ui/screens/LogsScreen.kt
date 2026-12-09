@@ -63,6 +63,8 @@ fun LogsScreen(vm: NodeViewModel) {
     val context = LocalContext.current
     var savedAt by remember { mutableStateOf("") }
     var savedUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val security by vm.security.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refreshSecurity() }
     val firstFocus =
         remember {
             androidx.compose.ui.focus
@@ -120,11 +122,11 @@ fun LogsScreen(vm: NodeViewModel) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("proton logs", logs))
             }) { Text(stringResource(R.string.logs_copy)) }
-            OutlinedButton(onClick = { shareReport(context, status, session, settings, logs) }) {
+            OutlinedButton(onClick = { shareReport(context, status, session, settings, logs, security) }) {
                 Text(stringResource(R.string.logs_share))
             }
             OutlinedButton(onClick = {
-                val report = LogExport.build(context, status, session, settings, logs)
+                val report = LogExport.build(context, status, session, settings, logs, security)
                 savedAt = LogExport.saveToDownloads(context, report) ?: ""
                 savedUri = LogExport.lastSavedUri
             }) { Text(stringResource(R.string.logs_save)) }
@@ -247,7 +249,7 @@ fun LogsScreen(vm: NodeViewModel) {
                         text = { Text(stringResource(R.string.logs_share)) },
                         onClick = {
                             showMenu = false
-                            shareReport(context, status, session, settings, logs)
+                            shareReport(context, status, session, settings, logs, security)
                         },
                     )
                     DropdownMenuItem(
@@ -271,8 +273,9 @@ private fun shareReport(
     session: io.github.leggerezza.protonnode.core.SessionInfo,
     settings: List<Pair<String, String>>,
     logs: String,
+    security: String,
 ) {
-    val report = LogExport.build(context, status, session, settings, logs)
+    val report = LogExport.build(context, status, session, settings, logs, security)
     val file = LogExport.writeCacheFile(context, report)
     LogExport.share(context, file)
 }
