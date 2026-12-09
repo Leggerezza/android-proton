@@ -297,6 +297,17 @@ func SetHumanVerification(token, tokenType string) error {
 	return eng.SetHumanVerification(token, tokenType)
 }
 
+// ClearCertPins forgets every TOFU pin, so the next connection re-pins.
+func ClearCertPins() error {
+	if eng == nil {
+		return errors.New("protonnode: not initialized")
+	}
+	eng.pins.reset()
+	eng.pins.save(eng)
+	eng.logfOrNil("stealth: certificate pins cleared")
+	return nil
+}
+
 func SetWebSession(cookie string) error {
 	if eng == nil {
 		return errors.New("protonnode: not initialized")

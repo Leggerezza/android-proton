@@ -596,6 +596,17 @@ private fun BehaviorPage(vm: NodeViewModel) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    OutlinedButton(onClick = {
+        vm.clearCertPins()
+        message = "证书固定已清除"
+    }, modifier = Modifier.fillMaxWidth()) {
+        Text("清除证书固定（TOFU）")
+    }
+    Text(
+        "首次连接会记录入口证书指纹；证书变化会被拒绝。换服务器后若连接被误拒，可清除后重试。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     OutlinedButton(onClick = { showExcluded = true }, modifier = Modifier.fillMaxWidth()) {
         Text(
             if (excluded.isEmpty()) {

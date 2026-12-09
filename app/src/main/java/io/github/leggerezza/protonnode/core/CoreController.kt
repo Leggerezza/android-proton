@@ -84,6 +84,11 @@ object CoreController {
         }
 
     /** Starts the core's rotating on-disk log in [dir]. */
+    suspend fun clearCertPins(): Result<Unit> =
+        withContext(io) {
+            runCatching { Protonnode.clearCertPins() }.map { }
+        }
+
     suspend fun setLogDir(dir: String): Result<Unit> =
         withContext(io) {
             runCatching { Protonnode.setLogDir(dir) }.map { }

@@ -433,6 +433,10 @@ class NodeViewModel(
     val externalLogDir: String
         get() = app.getExternalFilesDir("logs")?.absolutePath ?: logDir
 
+    fun clearCertPins() {
+        viewModelScope.launch { CoreController.clearCertPins() }
+    }
+
     fun configureLogs() {
         viewModelScope.launch { CoreController.setLogDir(logDir) }
     }

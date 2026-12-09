@@ -37,6 +37,12 @@ func (p *certPins) snapshot() []byte {
 	return b
 }
 
+func (p *certPins) reset() {
+	p.mu.Lock()
+	p.m = map[string]string{}
+	p.mu.Unlock()
+}
+
 func (p *certPins) Lookup(host string) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
