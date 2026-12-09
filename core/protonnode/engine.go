@@ -221,6 +221,15 @@ func Init(cfgDir string) error {
 		return err
 	}
 	c.Logf = eng.logfOrNil
+	// Every refresh rotates the token pair; without this the stored refresh
+	// token goes stale and the next launch demands a manual sign-in.
+	c.OnTokens = func(tokens proton.Tokens) {
+		eng.mu.Lock()
+		eng.session.setTokens(tokens)
+		eng.sessionDirty = true
+		eng.mu.Unlock()
+		eng.logfOrNil("session: rotated tokens stored")
+	}
 	eng.client = c
 	if eng.session.Access != "" || eng.session.Refresh != "" {
 		c.SetTokens(eng.session.tokens())
