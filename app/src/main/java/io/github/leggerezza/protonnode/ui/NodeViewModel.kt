@@ -134,8 +134,8 @@ class NodeViewModel(
     }
 
     /** Called by the screens that show live numbers; cheap and safe to call often. */
-    suspend fun refreshSecurity() {
-        _security.value = CoreController.securityState()
+    suspend fun refreshSecurity(measure: Boolean = false) {
+        _security.value = if (measure) CoreController.measureSecurity() else CoreController.securityState()
     }
 
     fun tick() {

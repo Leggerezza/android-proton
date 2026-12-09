@@ -2,6 +2,7 @@
 package protonnode
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"strings"
@@ -25,6 +26,25 @@ func (e *engine) logAPIKeyExchange() {
 	if changed {
 		e.logfOrNil("pq: api negotiated %s", group)
 	}
+}
+
+// MeasureNow performs the API TLS probe and refreshes the cached state.
+func MeasureNow() string {
+	if eng == nil {
+		return "{}"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	group, err := proton.MeasureAPIKeyExchange(ctx, "api.protonmail.ch")
+	if err != nil {
+		eng.logfOrNil("pq: api probe failed: %v", err)
+	} else {
+		eng.mu.Lock()
+		eng.apiGroup = group
+		eng.mu.Unlock()
+		eng.logfOrNil("pq: api negotiated %s (probe)", group)
+	}
+	return SecurityState()
 }
 
 // SecurityState reports the measured key-exchange state of every surface, for

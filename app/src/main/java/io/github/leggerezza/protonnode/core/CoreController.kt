@@ -86,6 +86,10 @@ object CoreController {
     /** Starts the core's rotating on-disk log in [dir]. */
 
     /** Measured key-exchange state per surface (JSON, see protonnode.SecurityState). */
+    /** Performs the TLS probe and returns the refreshed state (may take seconds). */
+    suspend fun measureSecurity(): String =
+        withContext(io) { runCatching { Protonnode.measureNow() }.getOrDefault("{}") }
+
     suspend fun securityState(): String =
         withContext(io) { runCatching { Protonnode.securityState() }.getOrDefault("{}") }
 

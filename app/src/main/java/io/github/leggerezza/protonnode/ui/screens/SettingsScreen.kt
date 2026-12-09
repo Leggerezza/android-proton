@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -790,6 +791,7 @@ private fun LogsPage(vm: NodeViewModel) {
 @Composable
 private fun AboutPage(vm: NodeViewModel) {
     val security by vm.security.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(Unit) { vm.refreshSecurity() }
     val st = remember(security) { runCatching { org.json.JSONObject(security) }.getOrNull() }
     Text(stringResource(R.string.settings_security), style = MaterialTheme.typography.labelLarge)
@@ -805,6 +807,9 @@ private fun AboutPage(vm: NodeViewModel) {
         "WireGuard: " + (st?.optString("wireguard").orEmpty().ifEmpty { "X25519 (Noise IK)" }),
         style = MaterialTheme.typography.bodySmall,
     )
+    androidx.compose.material3.OutlinedButton(
+        onClick = { kotlinx.coroutines.MainScope().launch { vm.refreshSecurity(measure = true) } },
+    ) { Text(stringResource(R.string.settings_security_measure)) }
     Text(
         stringResource(R.string.settings_security_note),
         style = MaterialTheme.typography.labelSmall,
