@@ -17,8 +17,17 @@ import android.util.Log
 object NetworkMonitor {
     private const val TAG = "NetworkMonitor"
 
+    /** Two changes closer than this are one flapping link, not two networks. */
+    private const val CHANGE_DEBOUNCE_MS = 3_000L
+
     private var manager: ConnectivityManager? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
+
+    // A VPN transport is an overlay, not the underlying link: FlClash's TUN (or
+    // any other VPN) appears and disappears around our own traffic, and treating
+    // that as "the network changed" caused reconnect loops.
+    private var lastEmitted: String = ""
+    private var lastEmittedAt: Long = 0L
 
     fun start(
         context: Context,
@@ -62,7 +71,19 @@ object NetworkMonitor {
         onChanged: (String) -> Unit,
     ) {
         val caps = cm.getNetworkCapabilities(network) ?: return
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            Log.i(TAG, "ignoring a VPN-transport network")
+            return
+        }
         val fingerprint = fingerprintOf(transportOf(caps), network.networkHandle)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (fingerprint == lastEmitted) return
+        if (now - lastEmittedAt < CHANGE_DEBOUNCE_MS) {
+            Log.i(TAG, "debounced network change to " + fingerprint)
+            return
+        }
+        lastEmitted = fingerprint
+        lastEmittedAt = now
         Log.i(TAG, "network " + fingerprint)
         onChanged(fingerprint)
     }

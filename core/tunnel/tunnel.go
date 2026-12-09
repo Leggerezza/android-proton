@@ -56,7 +56,8 @@ type Config struct {
 	MTU        int
 	SNI        string
 	Hello      utls.ClientHelloID
-	Transport  string // "stealth" (default) or "udp"
+	Transport  string           // "stealth" (default) or "udp"
+	Pins       stealth.PinStore // optional certificate pin store (TOFU)
 	Logf       func(format string, args ...any)
 }
 
@@ -155,6 +156,7 @@ func New(cfg Config) (*Tunnel, error) {
 			ServerName: cfg.SNI,
 			Hello:      cfg.Hello,
 			Logf:       cfg.Logf,
+			Pins:       cfg.Pins,
 		})
 		if err != nil {
 			_ = tunDev.Close()

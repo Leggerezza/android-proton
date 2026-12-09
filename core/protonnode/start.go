@@ -448,6 +448,7 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 			Transport:  run.cfg.Transport,
 			EnableIPv6: enableIPv6,
 			Logf:       e.logfOrNil,
+			Pins:       &e.pins,
 		})
 		if terr != nil {
 			e.markBadEntry(cand.phys.EntryIP)
@@ -473,6 +474,7 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 		e.session.LastServer = cand.server.Name
 		e.mu.Unlock()
 		e.savePrefs()
+		e.pins.save(e)
 		e.logfOrNil("tunnel up in %dms (sni %s)", handshake, tun.ServerName())
 		// The tunnel is the only reliable path to Proton on an intercepted
 		// network, so keep the session alive from inside it.

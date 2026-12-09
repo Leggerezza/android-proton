@@ -2,6 +2,8 @@
 package stealth
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -62,6 +64,17 @@ type Config struct {
 	// PostHandshakeDelay overrides defaultPostHandshakeDelay (tests use 0).
 	PostHandshakeDelay time.Duration
 	Logf               func(format string, args ...any)
+	// Pins enables trust-on-first-use: the certificate presented by an entry is
+	// recorded the first time, and a later different certificate is refused.
+	// Proton rotates certificates, so a CA-based check is not possible; pinning
+	// at least detects a silent man-in-the-middle swap.
+	Pins PinStore
+}
+
+// PinStore remembers the certificate fingerprint seen for an entry address.
+type PinStore interface {
+	Lookup(host string) (string, bool)
+	Store(host, fingerprint string) error
 }
 
 // Bind implements wireguard/conn.Bind on top of a single TLS stream. That is
@@ -289,6 +302,13 @@ func (b *Bind) getConn() (net.Conn, error) {
 		return nil, fmt.Errorf("stealth: TLS handshake with %s (sni %s): %w", b.addr, sni, err)
 	}
 	_ = uc.SetDeadline(time.Time{})
+	if err := b.checkPin(uc); err != nil {
+		_ = uc.Close()
+		b.tcp = nil
+		b.tls = nil
+		b.cfg.Logf("stealth: %v", err)
+		return nil, err
+	}
 	b.ts.reset()
 	b.tls = uc
 	b.cfg.Logf("stealth: TLS established with %s (sni %s)", b.addr, sni)
@@ -356,3 +376,36 @@ func (e *temporaryError) Timeout() bool   { return false }
 func (e *temporaryError) Temporary() bool { return true }
 
 func temporary(err error) error { return &temporaryError{err: err} }
+
+// checkPin implements trust-on-first-use for the entry certificate.
+func (b *Bind) checkPin(uc *utls.UConn) error {
+	if b.cfg.Pins == nil {
+		return nil
+	}
+	certs := uc.ConnectionState().PeerCertificates
+	if len(certs) == 0 {
+		return fmt.Errorf("stealth: %s presented no certificate", b.host())
+	}
+	sum := sha256.Sum256(certs[0].Raw)
+	fp := hex.EncodeToString(sum[:])
+	host := b.host()
+	if known, ok := b.cfg.Pins.Lookup(host); ok {
+		if known != fp {
+			return fmt.Errorf("stealth: certificate pin mismatch for %s (pinned %s…, got %s…)",
+				host, known[:12], fp[:12])
+		}
+		return nil
+	}
+	if err := b.cfg.Pins.Store(host, fp); err != nil {
+		return fmt.Errorf("stealth: cannot store certificate pin: %w", err)
+	}
+	b.cfg.Logf("stealth: pinned certificate %s… for %s", fp[:12], host)
+	return nil
+}
+
+func (b *Bind) host() string {
+	if h, _, err := net.SplitHostPort(b.addr); err == nil {
+		return h
+	}
+	return b.addr
+}

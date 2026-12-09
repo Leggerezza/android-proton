@@ -37,6 +37,7 @@ var (
 // process and PROMPT.md 5.2 specifies one tunnel per process, so a singleton is
 // the honest model (no hidden multi-instance state).
 type engine struct {
+	pins         certPins
 	badEntries   map[string]time.Time // entry IP -> cooldown until
 	keeperCancel context.CancelFunc   // stops the in-tunnel session keeper
 	latency      map[string]int64
@@ -229,6 +230,12 @@ func Init(cfgDir string) error {
 	}
 	if eng.session.AuthCookie != "" {
 		c.SetAuthCookie(eng.session.AuthCookie)
+	}
+	if eng.store != nil {
+		var raw []byte
+		if rerr := eng.store.ReadJSON(certPinsFile, &raw); rerr == nil && len(raw) > 0 {
+			eng.pins.load(raw)
+		}
 	}
 	eng.logfOrNil("core: initialized (dir %s)", cfgDir)
 	return nil
