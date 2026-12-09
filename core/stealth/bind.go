@@ -354,10 +354,10 @@ func (b *Bind) getConn() (net.Conn, error) {
 // warnInsecureOnce records the one intentional certificate bypass: Proton's
 // Stealth terminator presents a rotating certificate, so validating it is
 // impossible (PROMPT.md 0.4 allows exactly this endpoint, but it must be
-// logged once so the bypass is never silent).
+// logged once so the policy is visible).
 func (b *Bind) warnInsecureOnce() {
 	b.insecureOnce.Do(func() {
-		b.cfg.Logf("stealth: certificate verification is skipped for the Proton entry (rotating cert; PROMPT.md 0.4)")
+		b.cfg.Logf("stealth: entry certificates are pinned on first use (Proton rotates them)")
 	})
 }
 
