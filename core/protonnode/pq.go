@@ -42,9 +42,54 @@ func MeasureNow() string {
 		eng.mu.Lock()
 		eng.apiGroup = group
 		eng.mu.Unlock()
+		eng.saveSecurityState()
 		eng.logfOrNil("pq: api negotiated %s (probe)", group)
 	}
 	return SecurityState()
+}
+
+// securityStateFile keeps the last measured groups so a restart (and an
+// exported log) still shows evidence instead of "—".
+const securityStateFile = "security.json"
+
+func (e *engine) saveSecurityState() {
+	e.mu.Lock()
+	st := e.store
+	api, entry, ip := e.apiGroup, e.entryGroup, e.entryGroupIP
+	e.mu.Unlock()
+	if st == nil {
+		return
+	}
+	payload := map[string]string{"api": api, "entry": entry, "entryIP": ip}
+	if b, err := json.Marshal(payload); err == nil {
+		_ = st.WriteBytes(securityStateFile, b)
+	}
+}
+
+func (e *engine) loadSecurityState() {
+	e.mu.Lock()
+	st := e.store
+	e.mu.Unlock()
+	if st == nil {
+		return
+	}
+	var payload struct {
+		API     string `json:"api"`
+		Entry   string `json:"entry"`
+		EntryIP string `json:"entryIP"`
+	}
+	if err := st.ReadJSON(securityStateFile, &payload); err != nil {
+		return
+	}
+	e.mu.Lock()
+	if e.apiGroup == "" {
+		e.apiGroup = payload.API
+	}
+	if e.entryGroup == "" {
+		e.entryGroup = payload.Entry
+		e.entryGroupIP = payload.EntryIP
+	}
+	e.mu.Unlock()
 }
 
 // SecurityState reports the measured key-exchange state of every surface, for
@@ -96,6 +141,7 @@ func (e *engine) logEntryKeyExchange(ip, sni string) {
 		e.entryGroup = group
 		e.entryGroupIP = ip
 		e.mu.Unlock()
+		e.saveSecurityState()
 		if strings.Contains(group, "PQ") {
 			e.logfOrNil("pq: entry %s negotiates %s", ip, group)
 			return

@@ -250,6 +250,7 @@ func Init(cfgDir string) error {
 			eng.pins.load(raw)
 		}
 	}
+	eng.loadSecurityState()
 	eng.logfOrNil("core: initialized (dir %s)", cfgDir)
 	return nil
 }
