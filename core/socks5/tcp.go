@@ -59,6 +59,12 @@ type Server struct {
 	Logf     func(format string, args ...any)
 	// DialTimeout bounds how long a single CONNECT may take.
 	DialTimeout time.Duration
+
+	// Connect-counter: a successful CONNECT is too frequent to log one line each
+	// (24k/day), so they are summarised once a minute instead.
+	mu            sync.Mutex
+	connects      int
+	connectLogged time.Time
 	// MaxConns caps concurrent client connections (PROMPT.md 5.3: 512).
 	// Zero means 512.
 	MaxConns int
@@ -204,7 +210,7 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
-	s.Logf("socks5: CONNECT tunnel established")
+	s.countConnect()
 	relay(c, upstream)
 }
 
@@ -442,4 +448,23 @@ func (s *Server) logQuietFailure(kind string, err error) {
 		return
 	}
 	s.Logf("socks5: %s (%s)", kind, errorClass(err))
+}
+
+// countConnect aggregates successful CONNECTs: logging each one flooded the
+// persistent log (24k lines in a day) and buried the failures.
+func (s *Server) countConnect() {
+	s.mu.Lock()
+	s.connects++
+	n := s.connects
+	last := s.connectLogged
+	if last.IsZero() || time.Since(last) >= time.Minute {
+		s.connectLogged = time.Now()
+		s.connects = 0
+	}
+	s.mu.Unlock()
+	if n > 0 && (last.IsZero() || time.Since(last) >= time.Minute) {
+		if s.Logf != nil {
+			s.Logf("socks5: %d CONNECTs established", n)
+		}
+	}
 }

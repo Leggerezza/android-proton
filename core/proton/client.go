@@ -158,7 +158,15 @@ func Transport(opts Options) (*http.Transport, error) {
 	tr.TLSClientConfig.NextProtos = []string{"http/1.1"}
 
 	if opts.Dialer != nil {
-		tr.DialContext = opts.Dialer
+		// The tunnel cannot resolve Proton's API when the tunnel itself is down, so
+		// pin the address that the caller resolved outside it.
+		pin := opts.APIIP
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if pin != "" && strings.HasSuffix(addr, ":443") {
+				addr = net.JoinHostPort(pin, "443")
+			}
+			return opts.Dialer(ctx, network, addr)
+		}
 		return tr, nil
 	}
 
@@ -397,11 +405,12 @@ func (c *Client) Refresh(ctx context.Context) error {
 		return fmt.Errorf("no refresh token available")
 	}
 
+	// A normal Proton session refreshes with UID + RefreshToken on /auth/refresh.
+	// The OAuth-style body (GrantType/ResponseType) belongs to third-party apps and
+	// is answered with 400/2001 "Invalid input" for a session token.
 	reqBody := map[string]string{
-		"ResponseType": "token",
-		"GrantType":    "refresh_token",
+		"UID":          t.UID,
 		"RefreshToken": t.Refresh,
-		"RedirectURI":  "https://protonmail.com",
 	}
 	var out struct {
 		Code         int    `json:"Code"`
@@ -411,9 +420,9 @@ func (c *Client) Refresh(ctx context.Context) error {
 		Scope        string `json:"Scope"`
 	}
 
-	err := c.doOnce(ctx, http.MethodPost, c.CoreBase+"/auth/v4/refresh", reqBody, &out, false)
+	err := c.doOnce(ctx, http.MethodPost, c.CoreBase+"/auth/refresh", reqBody, &out, false)
 	if err != nil {
-		if apiErr, ok := err.(*APIError); ok && apiErr.Status == 404 {
+		if apiErr, ok := err.(*APIError); ok && (apiErr.Status == 404 || apiErr.Code == 2001) {
 			// Older deployments expose refresh on the VPN host instead.
 			err = c.doOnce(ctx, http.MethodPost, c.VPNBase+"/auth/refresh", reqBody, &out, false)
 		}

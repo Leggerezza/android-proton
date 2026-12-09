@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -622,17 +623,49 @@ func (e *engine) fastStart(ctx context.Context, candidates []proton.LogicalServe
 		return nil, ctx.Err()
 	}
 	results := runner.Results()
-	quick := make([]scan.Result, 0, 3)
-	for _, res := range results {
-		if res.RTTMs > 0 && time.Duration(res.RTTMs)*time.Millisecond <= fastStartThreshold {
-			quick = append(quick, res)
-			if len(quick) >= 3 {
-				break
-			}
-		}
+	// L1 alone proves nothing: behind a local proxy/TUN every entry can answer in
+	// 1 ms and still be unusable. Verify TLS on the fastest few before handing
+	// them to the tunnel; only those may become "fast start" picks.
+	if len(results) == 0 {
+		return nil, fmt.Errorf("fast start: no entry answered under %s", fastStartThreshold)
+	}
+	sort.SliceStable(results, func(i, j int) bool { return results[i].RTTMs < results[j].RTTMs })
+	limit := len(results)
+	if limit > 16 {
+		limit = 16
+	}
+	verify := make([]scan.Target, 0, limit)
+	for _, r := range results[:limit] {
+		verify = append(verify, scan.Target{
+			Server: r.Server, EntryIP: r.EntryIP, Port: r.Port, ServerKey: r.ServerKey,
+			Country: r.Country, Score: r.Score, Load: r.Load,
+		})
+	}
+	l2, lerr := scan.New(verify, scan.Options{
+		Level:       scan.LevelTLS,
+		Concurrency: 16,
+		L2Timeout:   6 * time.Second,
+		Logf:        e.logfOrNil,
+	})
+	if lerr != nil {
+		return nil, lerr
+	}
+	done2 := l2.Start(ctx)
+	select {
+	case <-done2:
+	case <-ctx.Done():
+		l2.Cancel()
+		<-done2
+		return nil, ctx.Err()
+	}
+	verified := l2.Results()
+	sort.SliceStable(verified, func(i, j int) bool { return verified[i].RTTMs < verified[j].RTTMs })
+	quick := verified
+	if len(quick) > 3 {
+		quick = quick[:3]
 	}
 	if len(quick) == 0 {
-		return nil, fmt.Errorf("fast start: no entry answered under %s", fastStartThreshold)
+		return nil, errors.New("fast start: no entry passed the TLS check")
 	}
 	e.logfOrNil("fast start: %d candidates under %s, first %s (%d ms)",
 		len(quick), fastStartThreshold, quick[0].Server, quick[0].RTTMs)

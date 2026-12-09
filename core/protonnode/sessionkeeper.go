@@ -3,6 +3,7 @@ package protonnode
 
 import (
 	"context"
+	"net"
 	"time"
 
 	"github.com/leggerezza/android-proton/core/proton"
@@ -19,8 +20,14 @@ const refreshEvery = 10 * time.Minute
 // only way to refresh on a network that blocks Proton's API: the request leaves
 // from the Proton exit, not from the campus Wi-Fi.
 func (e *engine) refreshThroughTunnel(ctx context.Context, t *tunnel.Tunnel) error {
+	// Resolve the API where the tunnel cannot help: the system resolver.
+	apiIP := ""
+	if ips, lerr := net.LookupHost("api.protonmail.ch"); lerr == nil && len(ips) > 0 {
+		apiIP = ips[0]
+	}
 	cl, err := proton.NewClient(proton.Options{
 		Dialer:  t.DialContext,
+		APIIP:   apiIP,
 		Timeout: 25 * time.Second,
 	})
 	if err != nil {
