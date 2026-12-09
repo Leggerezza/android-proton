@@ -138,6 +138,44 @@ Practical workarounds, in order of success rate:
 This is documented because it is a real limitation of an unofficial client: Proton designs the
 login path for its own apps, and a third-party one is treated as suspicious by default.
 
+## Post-quantum status (measured, not assumed)
+
+Everything here is tied to a measurement; the probe is `core/cmd/pqprobe`.
+```
+core/cmd/pqprobe -entries 156.146.54.81:443 -snis www.microsoft.com
+   156.146.54.81:443 ... group=X25519 (classical)
+core/cmd/pqprobe -entries api.protonmail.ch:443 -snis api.protonmail.ch
+   api.protonmail.ch:443 ... group=X25519MLKEM768 (PQ hybrid)
+```
+
+| Surface | Group actually negotiated | Who decides |
+|---|---|---|
+| **Proton API** (`api.protonmail.ch`) | **X25519MLKEM768** (PQ hybrid) | client offers it first; Proton accepts |
+| **Stealth entry** (TLS 1.3 to the VPN server) | X25519 (classical) | **server**: Proton's terminator does not offer ML-KEM yet |
+| **WireGuard** (UDP and the Stealth payload) | X25519 (Noise IK) | **server**: no PQ WireGuard exists; PSK is Proton's choice, not ours |
+
+What the client does about it:
+
+- The API transport pins `CurvePreferences{X25519MLKEM768, X25519, P256}`, so the control plane
+  is post-quantum today and falls back cleanly where the hybrid is unavailable.
+- The Stealth TLS handshake uses uTLS's Chrome fingerprint, which already offers
+  `X25519MLKEM768` in `supported_groups` and sends a hybrid key share; the server picks classical.
+- **No silent downgrade**: every number above is logged.
+  ```
+  pq: api negotiated X25519MLKEM768 (PQ hybrid)
+  pq: entry 84.17.63.17 negotiates X25519 (classical) (server offers no hybrid group; client still offers X25519MLKEM768)
+  ```
+  The entry line comes from a side probe, because uTLS does not expose the negotiated curve;
+  the real connection keeps the Chrome handshake.
+
+What is **not** done, and why:
+
+- **PQ for the tunnel itself** cannot be delivered without Proton changing its servers
+  (WireGuard's Noise IK is X25519 by definition; Stealth's TLS terminator chooses classical).
+- **No PSK changes**: the WireGuard preshared key belongs to Proton's configuration.
+- **No custom cryptography**: ML-KEM comes from Go's `crypto/mlkem` (TLS 1.3 hybrid), not from
+  this project.
+
 ## Third-party notices
 
 The HV3 (human verification) flow follows Proton's open-source clients and is

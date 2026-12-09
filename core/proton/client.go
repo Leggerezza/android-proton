@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -156,6 +157,14 @@ func Transport(opts Options) (*http.Transport, error) {
 		tr.TLSClientConfig = tr.TLSClientConfig.Clone()
 	}
 	tr.TLSClientConfig.NextProtos = []string{"http/1.1"}
+	// Prefer the post-quantum hybrid group. Proton's API negotiates it today
+	// (probe: api.protonmail.ch -> X25519MLKEM768), and Go falls back cleanly on
+	// servers that do not offer it.
+	tr.TLSClientConfig.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
+	tr.TLSClientConfig.VerifyConnection = func(cs tls.ConnectionState) error {
+		apilastgroup.Store(GroupName(cs.CurveID))
+		return nil
+	}
 
 	if opts.Dialer != nil {
 		// The tunnel cannot resolve Proton's API when the tunnel itself is down, so
@@ -443,4 +452,36 @@ func (c *Client) Refresh(ctx context.Context) error {
 	}
 	c.setTokens(nt)
 	return nil
+}
+
+// apilastgroup keeps the key-exchange group of the most recent API connection so
+// the engine can report it honestly (no silent downgrade claims).
+var apilastgroup atomic.Value
+
+// LastAPIGroup returns the negotiated group of the last API TLS handshake.
+func LastAPIGroup() string {
+	if v := apilastgroup.Load(); v != nil {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+// GroupName maps a CurveID to a stable, human readable label.
+func GroupName(id tls.CurveID) string {
+	switch id {
+	case tls.X25519MLKEM768:
+		return "X25519MLKEM768 (PQ hybrid)"
+	case tls.X25519:
+		return "X25519 (classical)"
+	case tls.CurveP256:
+		return "P-256"
+	case tls.CurveP384:
+		return "P-384"
+	case tls.CurveP521:
+		return "P-521"
+	default:
+		return fmt.Sprintf("curve %d", uint16(id))
+	}
 }

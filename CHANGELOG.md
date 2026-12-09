@@ -2,6 +2,15 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/), generated with git-cliff.
 
+## 0.4.0 — 2026-12-09
+
+- **Post-quantum control plane**: the API transport prefers X25519MLKEM768 and the negotiated
+  group is logged (`pq: api negotiated …`). Measured against api.protonmail.ch.
+- **Honest reporting for the tunnel**: a probe states which group an entry negotiates
+  (`pq: entry … negotiates X25519 (classical)`), because Proton's Stealth terminator does not
+  offer the hybrid yet and uTLS cannot report it on the real connection.
+- `core/cmd/pqprobe` keeps the measurement reproducible.
+
 ## 0.3.0 — 2026-12-07
 
 - **HV3 human verification**: when Proton answers 422/9001, the account page offers

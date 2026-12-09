@@ -38,6 +38,8 @@ var (
 // the honest model (no hidden multi-instance state).
 type engine struct {
 	pins         certPins
+	kexLogged    map[string]bool
+	apiGroup     string
 	badEntries   map[string]time.Time // entry IP -> cooldown until
 	keeperCancel context.CancelFunc   // stops the in-tunnel session keeper
 	latency      map[string]int64

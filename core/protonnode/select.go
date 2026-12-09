@@ -102,6 +102,7 @@ func (e *engine) servers(ctx context.Context) ([]proton.LogicalServer, error) {
 			}
 		}
 		e.logfOrNil("servers: %d logical servers from the API", len(list))
+		e.logAPIKeyExchange()
 		return list, nil
 	}
 	if err == nil {

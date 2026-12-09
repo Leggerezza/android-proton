@@ -125,3 +125,40 @@ Proton 的风控是第三方客户端最烦人的部分，这里不粉饰，直�
 
 记录这些，是因为这就是非官方客户端的真实处境：Proton 的登录路径是为自家应用设计的，
 第三方默认被当作可疑对象。
+
+## 后量子状态（以实测为准，不做假设）
+
+下面每个结论都对应一次实测，探针在 `core/cmd/pqprobe`：
+
+```
+core/cmd/pqprobe -entries 156.146.54.81:443 -snis www.microsoft.com
+   156.146.54.81:443 ... group=X25519 (classical)
+core/cmd/pqprobe -entries api.protonmail.ch:443 -snis api.protonmail.ch
+   api.protonmail.ch:443 ... group=X25519MLKEM768 (PQ hybrid)
+```
+
+| 面 | 实际协商的组 | 谁决定 |
+|---|---|---|
+| **Proton API**（`api.protonmail.ch`） | **X25519MLKEM768（后量子混合）** | 客户端优先提供，Proton 接受 |
+| **Stealth 入口**（到 VPN 服务器的 TLS 1.3） | X25519（经典） | **服务端**：Proton 的终止节点尚未提供 ML-KEM |
+| **WireGuard**（UDP 与 Stealth 载荷） | X25519（Noise IK） | **服务端**：不存在后量子的 WireGuard；PSK 由 Proton 配置决定 |
+
+客户端做了什么：
+
+- API 传输固定 `CurvePreferences{X25519MLKEM768, X25519, P256}`——控制面今天就是后量子，
+  服务器不支持时干净回退；
+- Stealth 握手用 uTLS 的 Chrome 指纹，其 `supported_groups` 已包含 `X25519MLKEM768` 并发送混合
+  key share，是**服务端**选了经典组；
+- **不静默降级**：上述结果都会进日志：
+  ```
+  pq: api negotiated X25519MLKEM768 (PQ hybrid)
+  pq: entry 84.17.63.17 negotiates X25519 (classical) (server offers no hybrid group; client still offers X25519MLKEM768)
+  ```
+  入口那一行来自旁路探针（uTLS 不暴露协商组），真实连接仍保持 Chrome 指纹。
+
+没做的，以及原因：
+
+- **隧道本身的后量子**无法只靠客户端实现：WireGuard 的 Noise IK 固定 X25519，Stealth 的 TLS
+  终止组由 Proton 选择；
+- **不改 PSK**：WireGuard 预共享密钥属于 Proton 的服务端配置；
+- **不自行发明密码学**：ML-KEM 来自 Go 标准库的 TLS 1.3 混合组。
