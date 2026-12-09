@@ -66,10 +66,10 @@ func (e *engine) saveSecurityState() {
 	}
 }
 
+// loadSecurityState is called from Init while e.mu is already held; it must not
+// take the lock again (that deadlocked the whole engine at startup).
 func (e *engine) loadSecurityState() {
-	e.mu.Lock()
 	st := e.store
-	e.mu.Unlock()
 	if st == nil {
 		return
 	}
@@ -81,7 +81,6 @@ func (e *engine) loadSecurityState() {
 	if err := st.ReadJSON(securityStateFile, &payload); err != nil {
 		return
 	}
-	e.mu.Lock()
 	if e.apiGroup == "" {
 		e.apiGroup = payload.API
 	}
@@ -89,7 +88,6 @@ func (e *engine) loadSecurityState() {
 		e.entryGroup = payload.Entry
 		e.entryGroupIP = payload.EntryIP
 	}
-	e.mu.Unlock()
 }
 
 // SecurityState reports the measured key-exchange state of every surface, for
