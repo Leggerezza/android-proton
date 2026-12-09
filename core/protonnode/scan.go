@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +31,7 @@ import (
 type scanRun struct {
 	runner      *scan.Runner
 	fingerprint string
+	key         string
 	done        <-chan struct{}
 }
 
@@ -89,6 +91,13 @@ func StartScan(scope string, concurrency int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Two identical scans requested within milliseconds (a double Connect, a
+	// reconnect racing the UI) must not run twice and overwrite each other.
+	key := eng.fingerprint() + "|" + strings.ToLower(strings.TrimSpace(scope)) + "|" + strconv.Itoa(int(level))
+	if id, ok := eng.runningScan(key); ok {
+		eng.logfOrNil("scan %s: reusing the identical running scan (%q)", id, scope)
+		return id, nil
+	}
 	// A fresh cache for this network short-circuits the scan (PROMPT.md 5.5).
 	if level >= scan.LevelTunnel {
 		if cached := eng.cachedScanCandidates(64); len(cached) > 0 {
@@ -96,7 +105,7 @@ func StartScan(scope string, concurrency int) (string, error) {
 			runner := scan.FromCache(cached, scan.LevelTunnel)
 			book := eng.scanBook()
 			book.mu.Lock()
-			book.scans[runner.ID()] = &scanRun{runner: runner, fingerprint: fp, done: closedDone()}
+			book.scans[runner.ID()] = &scanRun{runner: runner, fingerprint: fp, key: key, done: closedDone()}
 			book.mu.Unlock()
 			eng.mu.Lock()
 			eng.lastScanSummary = runner.ResultsJSON(fp, true)
@@ -670,4 +679,22 @@ func (e *engine) fastStart(ctx context.Context, candidates []proton.LogicalServe
 	e.logfOrNil("fast start: %d candidates under %s, first %s (%d ms)",
 		len(quick), fastStartThreshold, quick[0].Server, quick[0].RTTMs)
 	return candidatesFromResults(nil, quick), nil
+}
+
+// runningScan returns an id whose scan has the same key and has not finished.
+func (e *engine) runningScan(key string) (string, bool) {
+	book := e.scanBook()
+	book.mu.Lock()
+	defer book.mu.Unlock()
+	for id, run := range book.scans {
+		select {
+		case <-run.done:
+			continue
+		default:
+		}
+		if run.key == key {
+			return id, true
+		}
+	}
+	return "", false
 }

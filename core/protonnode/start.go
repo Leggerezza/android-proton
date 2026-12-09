@@ -22,6 +22,10 @@ import (
 // of a minute.
 const (
 	healthCheckInterval = 15 * time.Second
+	// A single probe can lose a race with a slow network; three consecutive
+	// failures (45 s) is where the tunnel is really gone. Two was too eager and
+	// caused reconnect storms on a shaky link.
+	healthFailuresBeforeDead = 3
 	// gameLockRounds is how many consecutive failures to the SAME entry are
 	// retried before switching servers while gameLock is on (PROMPT.md 7:
 	// switching servers kills every game session, so it is the last resort).
@@ -457,8 +461,16 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 			continue
 		}
 		start := time.Now()
-		hctx, hcancel := context.WithTimeout(ctx, time.Duration(run.cfg.HandshakeTimeoutSec)*time.Second)
-		herr := tun.Start(hctx, time.Duration(run.cfg.HandshakeTimeoutSec)*time.Second)
+		hsSec := run.cfg.HandshakeTimeoutSec
+		if run.cfg.Transport == tunnel.TransportUDP {
+			// UDP either answers quickly or the network drops it; waiting the full
+			// Stealth timeout only delays the fallback.
+			if hsSec > 8 {
+				hsSec = 8
+			}
+		}
+		hctx, hcancel := context.WithTimeout(ctx, time.Duration(hsSec)*time.Second)
+		herr := tun.Start(hctx, time.Duration(hsSec)*time.Second)
 		hcancel()
 		if herr != nil {
 			_ = tun.Close()
@@ -559,8 +571,8 @@ func (e *engine) healthLoop(ctx context.Context, tun *tunnel.Tunnel, cancel cont
 				continue
 			}
 			failures++
-			e.logfOrNil("health: check failed (%d/2)", failures)
-			if failures >= 2 {
+			e.logfOrNil("health: check failed (%d/%d)", failures, healthFailuresBeforeDead)
+			if failures >= healthFailuresBeforeDead {
 				e.logfOrNil("health: tunnel judged dead")
 				cancel()
 				return
