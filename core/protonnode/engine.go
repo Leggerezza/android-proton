@@ -44,7 +44,8 @@ type engine struct {
 	entryGroup   string
 	entryGroupIP string
 	badEntries   map[string]time.Time // entry IP -> cooldown until
-	keeperCancel context.CancelFunc   // stops the in-tunnel session keeper
+	entryStats   *entryStatsStore
+	keeperCancel context.CancelFunc // stops the in-tunnel session keeper
 	latency      map[string]int64
 	mu           sync.Mutex
 
@@ -254,6 +255,8 @@ func Init(cfgDir string) error {
 	eng.loadSecurityState()
 	eng.sniStats = newSNIStats(eng.store)
 	eng.sniStats.load()
+	eng.entryStats = newEntryStats(eng.store)
+	eng.entryStats.load()
 	eng.logfOrNil("core: initialized (dir %s)", cfgDir)
 	return nil
 }
@@ -618,13 +621,20 @@ func (e *engine) markBadEntry(ip string) {
 	}
 	e.badEntries[ip] = time.Now().Add(entryCooldown)
 	e.mu.Unlock()
+	if e.entryStats != nil {
+		e.entryStats.record(ip, false)
+	}
 }
 
 func (e *engine) entryBad(ip string) bool {
+	now := time.Now()
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	until, ok := e.badEntries[ip]
-	return ok && time.Now().Before(until)
+	e.mu.Unlock()
+	if ok && now.Before(until) {
+		return true
+	}
+	return e.entryStats != nil && e.entryStats.cooling(ip, now)
 }
 
 // MeasureLatencies runs the cheap L1 TCP probe over the server list (bounded) and

@@ -395,6 +395,9 @@ func (e *engine) inlineScan(ctx context.Context, candidates []proton.LogicalServ
 			continue
 		}
 		if !pinned {
+			if e.entryBad(ps.EntryIP) {
+				continue
+			}
 			if perCountryCount[s.ExitCountry] >= perCountry {
 				continue
 			}
@@ -407,6 +410,31 @@ func (e *engine) inlineScan(ctx context.Context, candidates []proton.LogicalServ
 		})
 		if len(pool) >= maxPool {
 			break
+		}
+	}
+	if len(pool) == 0 && !pinned {
+		// All candidates are cooling down; use them anyway rather than failing
+		// the whole connection.
+		for i := range candidates {
+			s := &candidates[i]
+			ps := s.BestPhysical()
+			if ps == nil || ps.X25519PublicKey == "" {
+				continue
+			}
+			if _, dup := byEntry[ps.EntryIP]; dup {
+				continue
+			}
+			byEntry[ps.EntryIP] = *s
+			pool = append(pool, scan.Target{
+				Server: s.Name, EntryIP: ps.EntryIP, Port: 443, ServerKey: ps.X25519PublicKey,
+				Country: s.ExitCountry, Score: s.Score, Load: s.Load,
+			})
+			if len(pool) >= maxPool {
+				break
+			}
+		}
+		if len(pool) > 0 {
+			e.logfOrNil("scan: all candidates are cooling down; trying them anyway")
 		}
 	}
 	if len(pool) == 0 {
@@ -468,6 +496,7 @@ func (e *engine) inlineScan(ctx context.Context, candidates []proton.LogicalServ
 	e.mu.Lock()
 	e.lastScanSummary = runner.ResultsJSON(fp, false)
 	e.mu.Unlock()
+	preferRecentSuccess(results, e.entryRecentlyOK)
 	summary, _ := json.Marshal(results)
 	e.logfOrNil("scan: L3 verified %s", string(summary))
 	return candidatesFromResults(nil, results), nil
@@ -571,10 +600,22 @@ func (e *engine) cachedScanCandidates(n int) []scan.Result {
 	if !cache.Valid(fp, scan.LevelTunnel, time.Now()) {
 		return nil
 	}
-	if len(cache.Results) > n {
-		return cache.Results[:n]
+	all := cache.Results
+	kept := make([]scan.Result, 0, len(all))
+	for _, r := range all {
+		if e.entryBad(r.EntryIP) {
+			continue
+		}
+		kept = append(kept, r)
 	}
-	return cache.Results
+	if len(kept) == 0 {
+		kept = all
+	}
+	preferRecentSuccess(kept, e.entryRecentlyOK)
+	if len(kept) > n {
+		return kept[:n]
+	}
+	return kept
 }
 
 var _ = errors.New
@@ -612,6 +653,31 @@ func (e *engine) fastStart(ctx context.Context, candidates []proton.LogicalServe
 		}
 	}
 	if len(pool) == 0 {
+		// Every candidate is cooling down. Rather than failing the connect, try
+		// them anyway: the cooldown is a preference, not a hard ban.
+		for i := range candidates {
+			s := &candidates[i]
+			ps := s.BestPhysical()
+			if ps == nil || ps.X25519PublicKey == "" {
+				continue
+			}
+			if _, dup := byEntry[ps.EntryIP]; dup {
+				continue
+			}
+			byEntry[ps.EntryIP] = *s
+			pool = append(pool, scan.Target{
+				Server: s.Name, EntryIP: ps.EntryIP, Port: 443, ServerKey: ps.X25519PublicKey,
+				Country: s.ExitCountry, Score: s.Score, Load: s.Load,
+			})
+			if len(pool) >= maxPool {
+				break
+			}
+		}
+		if len(pool) > 0 {
+			e.logfOrNil("fast start: all candidates are cooling down; trying them anyway")
+		}
+	}
+	if len(pool) == 0 {
 		return nil, errors.New("fast start: no target with a WireGuard key")
 	}
 	runner, err := scan.New(pool, scan.Options{
@@ -639,6 +705,7 @@ func (e *engine) fastStart(ctx context.Context, candidates []proton.LogicalServe
 		return nil, fmt.Errorf("fast start: no entry answered under %s", fastStartThreshold)
 	}
 	sort.SliceStable(results, func(i, j int) bool { return results[i].RTTMs < results[j].RTTMs })
+	preferRecentSuccess(results, e.entryRecentlyOK)
 	limit := len(results)
 	if limit > 16 {
 		limit = 16
@@ -669,6 +736,7 @@ func (e *engine) fastStart(ctx context.Context, candidates []proton.LogicalServe
 	}
 	verified := l2.Results()
 	sort.SliceStable(verified, func(i, j int) bool { return verified[i].RTTMs < verified[j].RTTMs })
+	preferRecentSuccess(verified, e.entryRecentlyOK)
 	quick := verified
 	if len(quick) > 3 {
 		quick = quick[:3]

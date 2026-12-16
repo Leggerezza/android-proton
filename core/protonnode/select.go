@@ -196,6 +196,7 @@ type candidate struct {
 func (e *engine) probeCandidates(ctx context.Context, servers []proton.LogicalServer, port int, cfg startConfig) []candidate {
 	timeout := time.Duration(cfg.ProbeTimeoutMs) * time.Millisecond
 	var cands []candidate
+	var cooled []candidate
 	seen := map[string]bool{}
 	for i := range servers {
 		s := &servers[i]
@@ -205,13 +206,25 @@ func (e *engine) probeCandidates(ctx context.Context, servers []proton.LogicalSe
 				continue
 			}
 			seen[ps.EntryIP] = true
-			cands = append(cands, candidate{server: s, phys: ps})
-			if len(cands) >= maxCandidates {
+			c := candidate{server: s, phys: ps}
+			if e.entryBad(ps.EntryIP) {
+				cooled = append(cooled, c)
+			} else {
+				cands = append(cands, c)
+			}
+			if len(cands)+len(cooled) >= maxCandidates {
 				break
 			}
 		}
-		if len(cands) >= maxCandidates {
+		if len(cands)+len(cooled) >= maxCandidates {
 			break
+		}
+	}
+	if len(cands) == 0 {
+		// Every entry is cooling down; a cooldown is a preference, not a ban.
+		cands = cooled
+		if len(cands) > 0 {
+			e.logfOrNil("entry probe: every candidate is cooling down; trying them anyway")
 		}
 	}
 	if len(cands) == 0 {

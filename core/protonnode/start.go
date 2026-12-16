@@ -532,6 +532,7 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 		}
 		dataMS := time.Since(checkStart).Milliseconds()
 		e.logfOrNil("tunnel: data check passed in %dms", dataMS)
+		e.markEntryGood(cand.phys.EntryIP)
 		run.setTunnel(tun, nil)
 		run.setConnected(cand.server.Name, cand.phys.EntryIP, tun.ServerName(), handshake)
 		e.mu.Lock()
