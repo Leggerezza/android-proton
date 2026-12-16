@@ -58,17 +58,54 @@ func serverRowOf(s *proton.LogicalServer) serverRow {
 
 const (
 	serverCacheFile = "servers.json"
+	// serverCacheVersion is bumped whenever the stored shape changes. A cache
+	// written by a newer build is ignored instead of being misread.
+	serverCacheVersion = 1
 	// The logical server list is not secret; caching it lets the node start
 	// when Proton's API is unreachable (a routine event behind the GFW). The
-	// 30-minute TTL from PROMPT.md 5.5 applies to *scan results*, not here.
+	// 30-minute TTL from PROMPT.md 5.5 applies to *scan results*, not here; the
+	// server list itself stays usable for a week, and beyond that only as a
+	// clearly logged degraded fallback.
 	serverCacheMaxAge = 7 * 24 * time.Hour
 	// maxCandidates caps the probe list so a fresh start stays bounded.
 	maxCandidates = 120
 )
 
 type serverCache struct {
-	At   time.Time              `json:"at"`
-	List []proton.LogicalServer `json:"list"`
+	Version int                    `json:"version,omitempty"`
+	At      time.Time              `json:"at"`
+	Source  string                 `json:"source,omitempty"`
+	List    []proton.LogicalServer `json:"list"`
+}
+
+// readServerCache loads the cached list and rejects a cache from a newer,
+// unknown format. Missing/corrupt files are not errors (there simply is no
+// cache yet).
+func readServerCache(st *store.Store, logf func(string, ...any)) (serverCache, bool) {
+	var c serverCache
+	if st == nil {
+		return serverCache{}, false
+	}
+	if err := st.ReadJSON(serverCacheFile, &c); err != nil {
+		return serverCache{}, false
+	}
+	if c.Version > serverCacheVersion {
+		if logf != nil {
+			logf("servers: ignoring cache v%d written by a newer build", c.Version)
+		}
+		return serverCache{}, false
+	}
+	if len(c.List) == 0 {
+		return serverCache{}, false
+	}
+	return c, true
+}
+
+func cacheSource(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
 }
 
 // servers returns the logical server list: API first, then the cached copy.
@@ -84,12 +121,11 @@ func (e *engine) servers(ctx context.Context) ([]proton.LogicalServer, error) {
 	// Waiting out its 30 s timeout before falling back made Connect look frozen,
 	// so a usable cache is served immediately and refreshed in the background.
 	if st != nil {
-		var cached serverCache
-		if rerr := st.ReadJSON(serverCacheFile, &cached); rerr == nil && len(cached.List) > 0 &&
-			time.Since(cached.At) < serverCacheMaxAge {
+		if cached, ok := readServerCache(st, e.logfOrNil); ok && time.Since(cached.At) < serverCacheMaxAge {
 			if e.serversGate.tryStart(time.Now()) {
-				e.logfOrNil("servers: %d cached servers (%s old), refreshing in the background",
-					len(cached.List), time.Since(cached.At).Truncate(time.Minute))
+				e.logfOrNil("servers: %d cached servers (%s old, v%d, source %s), refreshing in the background",
+					len(cached.List), time.Since(cached.At).Truncate(time.Minute),
+					cached.Version, cacheSource(cached.Source))
 				go e.refreshServersAsync(c, st)
 			}
 			return cached.List, nil
@@ -99,7 +135,9 @@ func (e *engine) servers(ctx context.Context) ([]proton.LogicalServer, error) {
 	if err == nil && len(list) > 0 {
 		e.markAuthValid()
 		if st != nil {
-			if werr := st.WriteJSON(serverCacheFile, &serverCache{At: time.Now(), List: list}); werr != nil {
+			if werr := st.WriteJSON(serverCacheFile, &serverCache{
+				Version: serverCacheVersion, At: time.Now(), Source: "api", List: list,
+			}); werr != nil {
 				e.logfOrNil("servers: cannot cache list: %v", werr)
 			}
 		}
@@ -115,11 +153,18 @@ func (e *engine) servers(ctx context.Context) ([]proton.LogicalServer, error) {
 		e.markAuthExpired(err)
 	}
 	if st != nil {
-		var cache serverCache
-		if rerr := st.ReadJSON(serverCacheFile, &cache); rerr == nil && len(cache.List) > 0 && time.Since(cache.At) < serverCacheMaxAge {
-			e.logfOrNil("servers: API unavailable (%v); using %d cached servers from %s",
-				err, len(cache.List), cache.At.Format(time.RFC3339))
-			return cache.List, nil
+		// Degraded mode: a structurally valid cache is served even after its
+		// normal lifetime, because the alternative is no server list at all.
+		if cached, ok := readServerCache(st, e.logfOrNil); ok {
+			age := time.Since(cached.At)
+			stale := ""
+			if age > serverCacheMaxAge {
+				stale = "stale "
+			}
+			e.logfOrNil("servers: API unavailable (%v); using %s%d cached servers from %s (v%d, source %s)",
+				err, stale, len(cached.List), cached.At.Format(time.RFC3339),
+				cached.Version, cacheSource(cached.Source))
+			return cached.List, nil
 		}
 	}
 	return nil, err
@@ -305,7 +350,9 @@ func (e *engine) refreshServersAsync(c *proton.Client, st *store.Store) {
 		return
 	}
 	e.markAuthValid()
-	if werr := st.WriteJSON(serverCacheFile, &serverCache{At: time.Now(), List: list}); werr == nil {
+	if werr := st.WriteJSON(serverCacheFile, &serverCache{
+		Version: serverCacheVersion, At: time.Now(), Source: "api", List: list,
+	}); werr == nil {
 		e.logfOrNil("servers: background refresh stored %d servers", len(list))
 	}
 	e.serversGate.finish(time.Now(), nil)

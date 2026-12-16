@@ -45,6 +45,7 @@ type engine struct {
 	entryGroupIP string
 	badEntries   map[string]time.Time // entry IP -> cooldown until
 	entryStats   *entryStatsStore
+	attemptSeq   uint64
 	serversGate  serverRefreshGate
 	keeperCancel context.CancelFunc // stops the in-tunnel session keeper
 	latency      map[string]int64
@@ -736,6 +737,15 @@ func pid() int { return os.Getpid() }
 
 // stopKeeper cancels the session keeper, if any. Called when a tunnel is lost or
 // replaced: a keeper probing a closed tunnel only produced "no route to host".
+// nextAttemptSeq numbers connection attempts so every log line of one attempt
+// can be correlated (prompt §11: a trace id from connect through health).
+func (e *engine) nextAttemptSeq() uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.attemptSeq++
+	return e.attemptSeq
+}
+
 func (e *engine) stopKeeper() {
 	e.mu.Lock()
 	cancel := e.keeperCancel

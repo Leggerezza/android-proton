@@ -5,13 +5,13 @@
 package tunnel
 
 import (
-	"sort"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net"
 	"net/netip"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"

@@ -187,6 +187,8 @@ type runState struct {
 	reconnects  int
 	lastError   string
 	exitIP      string
+	// seq numbers the current connect attempt (trace id for logs).
+	seq uint64
 }
 
 func (r *runState) setError(err error) {
@@ -221,6 +223,18 @@ func (r *runState) setTunnel(t *tunnel.Tunnel, s *socks5.Server) {
 	r.tun = t
 	r.socks = s
 	r.mu.Unlock()
+}
+
+func (r *runState) setAttemptSeq(n uint64) {
+	r.mu.Lock()
+	r.seq = n
+	r.mu.Unlock()
+}
+
+func (r *runState) attemptSeq() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.seq
 }
 
 func (r *runState) bumpReconnects() int {
@@ -347,6 +361,8 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 			lockedServer = ""
 		}
 
+		seq := e.nextAttemptSeq()
+		run.setAttemptSeq(seq)
 		if err := e.connectOnce(ctx, run); err != nil {
 			if ctx.Err() != nil {
 				e.setState(stateIdle)
@@ -356,7 +372,7 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 			e.mu.Lock()
 			e.lastError = err.Error()
 			e.mu.Unlock()
-			e.logfOrNil("connect failed: %v", err)
+			e.logfOrNil("connect #%d failed: %v", seq, err)
 			run.bumpReconnects()
 			sameServerFailures++
 			// A network that drops UDP cannot be fixed by retrying it: fall back to
@@ -412,6 +428,8 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 	ctx, budgetCancel := context.WithTimeout(parent, connectAttemptBudget)
 	defer budgetCancel()
 	e.setState(stateScanning)
+	seq := run.attemptSeq()
+	e.logfOrNil("connect #%d: selecting a server (transport %s, mode %s)", seq, run.cfg.Transport, run.cfg.Mode)
 	e.mu.Lock()
 	c := e.client
 	tier := e.tier
@@ -467,8 +485,8 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 			continue
 		}
 		e.setState(stateConnecting)
-		e.logfOrNil("server %d/%d: %s (%s, %s) entry %s load %d%% secure-core=%v",
-			i+1, len(picks), cand.server.Name, cand.server.ExitCountry, cand.server.City,
+		e.logfOrNil("connect #%d: server %d/%d: %s (%s, %s) entry %s load %d%% secure-core=%v",
+			seq, i+1, len(picks), cand.server.Name, cand.server.ExitCountry, cand.server.City,
 			cand.phys.EntryIP, cand.server.Load, cand.server.IsSecureCore())
 		// Proton only routes the fixed IPv6 /128 on servers that advertise the
 		// feature; on the others adding the address would make IPv6 dials hang
@@ -495,7 +513,7 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 		if terr != nil {
 			e.markBadEntry(cand.phys.EntryIP)
 			lastErr = terr
-			e.logfOrNil("attempt failed: %v", terr)
+			e.logfOrNil("connect #%d: attempt failed: %v", seq, terr)
 			continue
 		}
 		start := time.Now()
@@ -514,7 +532,7 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 			_ = tun.Close()
 			e.markBadEntry(cand.phys.EntryIP)
 			lastErr = herr
-			e.logfOrNil("attempt failed: %v", herr)
+			e.logfOrNil("connect #%d: attempt failed: %v", seq, herr)
 			continue
 		}
 		handshake := time.Since(start).Milliseconds()
@@ -526,12 +544,12 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 			_ = tun.Close()
 			e.markBadEntry(cand.phys.EntryIP)
 			lastErr = derr
-			e.logfOrNil("tunnel: %s completed the WireGuard handshake but carries no traffic: %v",
-				cand.phys.EntryIP, derr)
+			e.logfOrNil("connect #%d: %s completed the WireGuard handshake but carries no traffic: %v",
+				seq, cand.phys.EntryIP, derr)
 			continue
 		}
 		dataMS := time.Since(checkStart).Milliseconds()
-		e.logfOrNil("tunnel: data check passed in %dms", dataMS)
+		e.logfOrNil("connect #%d: data check passed in %dms", seq, dataMS)
 		e.markEntryGood(cand.phys.EntryIP)
 		run.setTunnel(tun, nil)
 		run.setConnected(cand.server.Name, cand.phys.EntryIP, tun.ServerName(), handshake)
@@ -541,8 +559,8 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 		e.savePrefs()
 		e.pins.save(e)
 		e.logEntryKeyExchange(cand.phys.EntryIP, tun.ServerName())
-		e.logfOrNil("tunnel up in %dms (handshake %dms, data %dms, sni %s)",
-			handshake+dataMS, handshake, dataMS, tun.ServerName())
+		e.logfOrNil("connect #%d: tunnel up in %dms (handshake %dms, data %dms, sni %s)",
+			seq, handshake+dataMS, handshake, dataMS, tun.ServerName())
 		// The tunnel is the only reliable path to Proton on an intercepted
 		// network, so keep the session alive from inside it.
 		e.stopKeeper()
@@ -591,7 +609,7 @@ func (e *engine) serve(ctx context.Context, run *runState) error {
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go e.healthLoop(runCtx, tun, cancel)
+	go e.healthLoop(runCtx, tun, cancel, run.attemptSeq())
 
 	err := srv.ListenAndServe(runCtx)
 	if ctx.Err() != nil || runCtx.Err() != nil {
@@ -605,7 +623,7 @@ func (e *engine) serve(ctx context.Context, run *runState) error {
 
 // healthLoop probes through the tunnel every healthCheckInterval and cancels
 // the run after two consecutive failures (PROMPT.md 2: 30s probe x2).
-func (e *engine) healthLoop(ctx context.Context, tun *tunnel.Tunnel, cancel context.CancelFunc) {
+func (e *engine) healthLoop(ctx context.Context, tun *tunnel.Tunnel, cancel context.CancelFunc, seq uint64) {
 	tick := time.NewTicker(healthCheckInterval)
 	defer tick.Stop()
 	failures := 0
@@ -616,15 +634,15 @@ func (e *engine) healthLoop(ctx context.Context, tun *tunnel.Tunnel, cancel cont
 		case <-tick.C:
 			if probeThroughTunnel(ctx, tun) {
 				if failures > 0 {
-					e.logfOrNil("health: recovered after %d failure(s)", failures)
+					e.logfOrNil("health #%d: recovered after %d failure(s)", seq, failures)
 				}
 				failures = 0
 				continue
 			}
 			failures++
-			e.logfOrNil("health: check failed (%d/%d)", failures, healthFailuresBeforeDead)
+			e.logfOrNil("health #%d: check failed (%d/%d)", seq, failures, healthFailuresBeforeDead)
 			if failures >= healthFailuresBeforeDead {
-				e.logfOrNil("health: tunnel judged dead")
+				e.logfOrNil("health #%d: tunnel judged dead", seq)
 				cancel()
 				return
 			}

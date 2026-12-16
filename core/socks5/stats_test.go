@@ -183,4 +183,3 @@ func TestSummaryLoopLogsConnectAndLatency(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
-
