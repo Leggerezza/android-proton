@@ -87,9 +87,11 @@ func (e *engine) servers(ctx context.Context) ([]proton.LogicalServer, error) {
 		var cached serverCache
 		if rerr := st.ReadJSON(serverCacheFile, &cached); rerr == nil && len(cached.List) > 0 &&
 			time.Since(cached.At) < serverCacheMaxAge {
-			e.logfOrNil("servers: %d cached servers (%s old), refreshing in the background",
-				len(cached.List), time.Since(cached.At).Truncate(time.Minute))
-			go e.refreshServersAsync(c, st)
+			if e.serversGate.tryStart(time.Now()) {
+				e.logfOrNil("servers: %d cached servers (%s old), refreshing in the background",
+					len(cached.List), time.Since(cached.At).Truncate(time.Minute))
+				go e.refreshServersAsync(c, st)
+			}
 			return cached.List, nil
 		}
 	}
@@ -293,11 +295,18 @@ func (e *engine) refreshServersAsync(c *proton.Client, st *store.Store) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	list, err := c.Logicals(ctx)
-	if err != nil || len(list) == 0 {
+	if err == nil && len(list) == 0 {
+		err = errors.New("empty server list")
+	}
+	if err != nil {
+		if wait := e.serversGate.finish(time.Now(), err); wait > 0 {
+			e.logfOrNil("servers: background refresh failed (%v); next attempt in %s", err, wait)
+		}
 		return
 	}
 	e.markAuthValid()
 	if werr := st.WriteJSON(serverCacheFile, &serverCache{At: time.Now(), List: list}); werr == nil {
 		e.logfOrNil("servers: background refresh stored %d servers", len(list))
 	}
+	e.serversGate.finish(time.Now(), nil)
 }

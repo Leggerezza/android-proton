@@ -73,9 +73,12 @@ func (e *APIError) IsAuth() bool {
 
 // Client is a minimal Proton API client with token refresh.
 type Client struct {
-	HTTP       *http.Client
-	VPNBase    string
-	CoreBase   string
+	HTTP     *http.Client
+	VPNBase  string
+	CoreBase string
+	// AltBase is the canonical Proton API host used as a fallback when the
+	// primary host cannot be reached (defaults to AltVPNBase).
+	AltBase    string
 	AppVersion string
 	UserAgent  string
 
@@ -89,6 +92,8 @@ type Client struct {
 
 	refreshMu   sync.Mutex
 	lastRefresh time.Time
+	// retryBackoff is the first retry delay in do(); tests set it small.
+	retryBackoff time.Duration
 
 	// authCookie is the browser session cookie (AUTH-<uid>=…) harvested from
 	// the in-app WebView; Proton accepts it where a Bearer token would go.
@@ -135,6 +140,7 @@ func NewClient(opts Options) (*Client, error) {
 		HTTP:       &http.Client{Transport: tr, Timeout: timeout},
 		VPNBase:    VPNBase,
 		CoreBase:   CoreBase,
+		AltBase:    AltVPNBase,
 		AppVersion: DefaultAppVersion,
 		UserAgent:  DefaultUserAgent,
 		Logf:       func(string, ...any) {},
@@ -183,12 +189,13 @@ func Transport(opts Options) (*http.Transport, error) {
 	}
 
 	dialer := &net.Dialer{Timeout: 15 * time.Second}
+	resolver := net.DefaultResolver
 	if opts.DNSServer != "" {
 		dns := opts.DNSServer
 		if _, _, err := net.SplitHostPort(dns); err != nil {
 			dns = net.JoinHostPort(dns, "53")
 		}
-		dialer.Resolver = &net.Resolver{
+		resolver = &net.Resolver{
 			PreferGo: true,
 			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				d := net.Dialer{Timeout: 5 * time.Second}
@@ -196,14 +203,15 @@ func Transport(opts Options) (*http.Transport, error) {
 			},
 		}
 	}
-	if opts.APIIP != "" || opts.DNSServer != "" {
-		pin := opts.APIIP
-		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if pin != "" && strings.HasSuffix(addr, ":443") {
-				addr = net.JoinHostPort(pin, "443")
-			}
-			return dialer.DialContext(ctx, network, addr)
+	hosts := newHostDialer(dialer.DialContext, func(ctx context.Context, host string) ([]string, error) {
+		return resolver.LookupHost(ctx, host)
+	})
+	pin := opts.APIIP
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if pin != "" && strings.HasSuffix(addr, ":443") {
+			addr = net.JoinHostPort(pin, "443")
 		}
+		return hosts.DialContext(ctx, network, addr)
 	}
 	return tr, nil
 }
@@ -257,7 +265,10 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any, auth
 	// minute ago can fail with EOF), so transport errors and 5xx are retried
 	// with backoff before giving up.
 	var err error
-	backoff := 2 * time.Second
+	backoff := c.retryBackoff
+	if backoff <= 0 {
+		backoff = 2 * time.Second
+	}
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
 			select {
@@ -289,15 +300,31 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any, auth
 		}
 		return err
 	}
-	// A transport-level failure on the primary host is retried once on Proton's
-	// canonical host: some networks (a campus firewall, an ISP) break one host
-	// while the other still answers.
+	// A transport failure (or a 5xx) on the primary host is retried once on
+	// Proton's canonical host: some networks break one host while the other still
+	// answers, and both hosts serve the same API (verified 2026-12-16).
 	if err != nil {
-		if _, isAPI := err.(*APIError); !isAPI && strings.HasPrefix(url, VPNBase) {
-			alt := AltVPNBase + strings.TrimPrefix(url, VPNBase)
-			c.Logf("retrying %s on the alternate host", alt)
-			if aerr := c.doOnce(ctx, method, alt, body, out, auth); aerr == nil {
-				return nil
+		isTransport := true
+		if apiErr, ok := err.(*APIError); ok {
+			isTransport = apiErr.Status >= 500
+		}
+		if isTransport {
+			altBase := c.AltBase
+			if altBase == "" {
+				altBase = AltVPNBase
+			}
+			base := c.VPNBase
+			if base == "" || !strings.HasPrefix(url, base) {
+				base = c.CoreBase
+			}
+			if base != "" && strings.HasPrefix(url, base) {
+				alt := altBase + strings.TrimPrefix(url, base)
+				if alt != url {
+					c.Logf("retrying %s on the alternate host", alt)
+					if aerr := c.doOnce(ctx, method, alt, body, out, auth); aerr == nil {
+						return nil
+					}
+				}
 			}
 		}
 	}
