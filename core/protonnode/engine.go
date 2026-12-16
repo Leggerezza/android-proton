@@ -46,6 +46,7 @@ type engine struct {
 	badEntries   map[string]time.Time // entry IP -> cooldown until
 	entryStats   *entryStatsStore
 	attemptSeq   uint64
+	connStats    connectStats
 	serversGate  serverRefreshGate
 	keeperCancel context.CancelFunc // stops the in-tunnel session keeper
 	latency      map[string]int64

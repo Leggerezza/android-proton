@@ -26,6 +26,7 @@ func DiagnosticsState() string {
 	if stage != "" {
 		out["lastFailureStage"] = stage
 	}
+	out["connects"] = eng.connStats.snapshot()
 	if apiIP != "" {
 		out["apiIP"] = apiIP
 	}

@@ -374,6 +374,7 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 			e.lastError = err.Error()
 			e.lastFailureStage = code
 			e.mu.Unlock()
+			e.connStats.result(false, code)
 			e.logfOrNil("connect #%d failed [%s]: %v", seq, code, err)
 			run.bumpReconnects()
 			sameServerFailures++
@@ -402,6 +403,7 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 			continue
 		}
 		sameServerFailures = 0
+		e.connStats.result(true, "")
 		e.mu.Lock()
 		e.lastFailureStage = ""
 		e.mu.Unlock()
