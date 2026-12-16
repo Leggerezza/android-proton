@@ -90,6 +90,20 @@ func (s *sniStatsStore) record(entry, sni, hello string, ok bool) {
 	s.save()
 }
 
+func (s *sniStatsStore) summary() map[string]int {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ok, fail := 0, 0
+	for _, e := range s.m {
+		ok += e.OK
+		fail += e.Fail
+	}
+	return map[string]int{"combinations": len(s.m), "ok": ok, "fail": fail}
+}
+
 func (s *sniStatsStore) save() {
 	if s == nil || s.st == nil {
 		return

@@ -90,6 +90,10 @@ object CoreController {
     suspend fun measureSecurity(): String =
         withContext(io) { runCatching { Protonnode.measureNow() }.getOrDefault("{}") }
 
+    /** Cache ages, history sizes and SOCKS counters for the exported log. */
+    suspend fun diagnosticsState(): String =
+        withContext(io) { runCatching { Protonnode.diagnosticsState() }.getOrDefault("{}") }
+
     suspend fun securityState(): String =
         withContext(io) { runCatching { Protonnode.securityState() }.getOrDefault("{}") }
 

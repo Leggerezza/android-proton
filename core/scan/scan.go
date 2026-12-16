@@ -513,9 +513,12 @@ func probeTCP(ctx context.Context, t Target, timeout time.Duration) (Result, err
 	}, nil
 }
 
-// probeTLS is L2: a real TLS handshake. The certificate is not validated (the
-// Stealth terminator presents a rotating certificate), the one documented
-// exception in PROMPT.md 0.4; the bypass is logged once per process.
+// probeTLS is L2: a real TLS handshake used only as a reachability/depth check.
+// It does not authenticate the entry: Proton's Stealth terminator rotates its
+// certificate, and this probe neither pins nor verifies it, so it must never be
+// treated as proof of identity. The real tunnel authenticates the peer through
+// the WireGuard handshake and pins the entry certificate (TOFU); the message is
+// logged once per process so the probe's weaker role is visible.
 func probeTLS(ctx context.Context, t Target, timeout time.Duration, hello utls.ClientHelloID, logf func(string, ...any)) (Result, error) {
 	d := net.Dialer{Timeout: timeout}
 	start := time.Now()
@@ -540,7 +543,7 @@ func probeTLS(ctx context.Context, t Target, timeout time.Duration, hello utls.C
 	rtt := time.Since(start).Milliseconds()
 	_ = uc.Close()
 	bypassOnce.Do(func() {
-		logf("scan: certificate verification is skipped for Proton entries (rotating cert; PROMPT.md 0.4)")
+		logf("scan: L2 TLS probe does not authenticate the entry (rotating cert); the tunnel verifies the WireGuard key and TOFU-pins the certificate")
 	})
 	return Result{
 		Server: t.Server, ServerKey: t.ServerKey, EntryIP: t.EntryIP, Port: t.Port, Level: int(LevelTLS),

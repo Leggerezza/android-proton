@@ -50,6 +50,7 @@ object LogExport {
         settings: List<Pair<String, String>>,
         log: String,
         security: String = "{}",
+        diagnostics: String = "{}",
     ): String =
         buildString {
             appendLine("# Proton Node diagnostic log")
@@ -67,6 +68,9 @@ object LogExport {
                     " rx=" + status.rxBytes + " tx=" + status.txBytes,
             )
             if (status.lastError.isNotEmpty()) appendLine("# lastError: " + status.lastError)
+            if (diagnostics.isNotEmpty() && diagnostics != "{}") {
+                appendLine("# diagnostics: " + diagnostics.replace("\n", " "))
+            }
             runCatching {
                 val sec = org.json.JSONObject(security)
                 fun put(k: String, label: String) {

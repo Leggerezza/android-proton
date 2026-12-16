@@ -74,7 +74,11 @@ fun LogsScreen(vm: NodeViewModel) {
     var savedAt by remember { mutableStateOf("") }
     var savedUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val security by vm.security.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.refreshSecurity() }
+    val diagnostics by vm.diagnostics.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        vm.refreshSecurity()
+        vm.refreshDiagnostics()
+    }
     val firstFocus =
         remember {
             androidx.compose.ui.focus
@@ -132,11 +136,11 @@ fun LogsScreen(vm: NodeViewModel) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("proton logs", logs))
             }) { Text(stringResource(R.string.logs_copy)) }
-            OutlinedButton(onClick = { shareReport(context, status, session, settings, logs, security) }) {
+            OutlinedButton(onClick = { shareReport(context, status, session, settings, logs, security, diagnostics) }) {
                 Text(stringResource(R.string.logs_share))
             }
             OutlinedButton(onClick = {
-                val report = LogExport.build(context, status, session, settings, logs, security)
+                val report = LogExport.build(context, status, session, settings, logs, security, diagnostics)
                 savedAt = LogExport.saveToDownloads(context, report) ?: ""
                 savedUri = LogExport.lastSavedUri
             }) { Text(stringResource(R.string.logs_save)) }
@@ -259,7 +263,7 @@ fun LogsScreen(vm: NodeViewModel) {
                         text = { Text(stringResource(R.string.logs_share)) },
                         onClick = {
                             showMenu = false
-                            shareReport(context, status, session, settings, logs, security)
+                            shareReport(context, status, session, settings, logs, security, diagnostics)
                         },
                     )
                     DropdownMenuItem(
@@ -284,6 +288,7 @@ private fun shareReport(
     settings: List<Pair<String, String>>,
     logs: String,
     security: String,
+    diagnostics: String,
 ) {
     val report = LogExport.build(context, status, session, settings, logs, security)
     val file = LogExport.writeCacheFile(context, report)

@@ -134,6 +134,10 @@ class NodeViewModel(
     }
 
     /** Called by the screens that show live numbers; cheap and safe to call often. */
+    suspend fun refreshDiagnostics() {
+        _diagnostics.value = CoreController.diagnosticsState()
+    }
+
     suspend fun refreshSecurity(measure: Boolean = false) {
         _security.value = if (measure) CoreController.measureSecurity() else CoreController.securityState()
     }
@@ -151,6 +155,8 @@ class NodeViewModel(
 
     private val _security = MutableStateFlow("{}")
     val security: StateFlow<String> = _security.asStateFlow()
+    private val _diagnostics = MutableStateFlow("{}")
+    val diagnostics: StateFlow<String> = _diagnostics.asStateFlow()
 
     private val _measuring = MutableStateFlow(false)
     val measuring: StateFlow<Boolean> = _measuring.asStateFlow()

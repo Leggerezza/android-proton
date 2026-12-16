@@ -140,13 +140,13 @@ func NewClient(opts Options) (*Client, error) {
 		timeout = 30 * time.Second
 	}
 	c := &Client{
-		HTTP:       &http.Client{Transport: tr, Timeout: timeout},
-		VPNBase:    VPNBase,
-		CoreBase:   CoreBase,
-		AltBase:    AltVPNBase,
-		AppVersion: DefaultAppVersion,
-		UserAgent:  DefaultUserAgent,
-		Logf:       func(string, ...any) {},
+		HTTP:         &http.Client{Transport: tr, Timeout: timeout},
+		VPNBase:      VPNBase,
+		CoreBase:     CoreBase,
+		AltBase:      AltVPNBase,
+		AppVersion:   DefaultAppVersion,
+		UserAgent:    DefaultUserAgent,
+		Logf:         func(string, ...any) {},
 		retryBackoff: opts.RetryBackoff,
 	}
 	return c, nil

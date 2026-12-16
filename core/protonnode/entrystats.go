@@ -109,6 +109,38 @@ func (s *entryStatsStore) recentlyOK(ip string, now time.Time) bool {
 	return e.LastFail.IsZero() || e.LastOK.After(e.LastFail)
 }
 
+// summary reports how much history exists and how many entries are in the
+// recent-success or cooling state right now.
+func (s *entryStatsStore) summary() map[string]int {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	everOK, everFail, recent, cooling := 0, 0, 0, 0
+	for _, e := range s.m {
+		if e.OK > 0 {
+			everOK++
+		}
+		if e.Fail > 0 {
+			everFail++
+		}
+		if !e.LastOK.IsZero() && now.Sub(e.LastOK) <= entryRecentSuccessWindow &&
+			(e.LastFail.IsZero() || e.LastOK.After(e.LastFail)) {
+			recent++
+		}
+		if !e.LastFail.IsZero() && now.Sub(e.LastFail) <= entryFailureCooldown &&
+			!e.LastOK.After(e.LastFail) {
+			cooling++
+		}
+	}
+	return map[string]int{
+		"entries": len(s.m), "everSucceeded": everOK, "everFailed": everFail,
+		"recentlyOK": recent, "cooling": cooling,
+	}
+}
+
 func (s *entryStatsStore) save() {
 	if s == nil || s.st == nil {
 		return
