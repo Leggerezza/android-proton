@@ -600,7 +600,7 @@ func ListServers(country string, secureCore bool) (string, error) {
 			row.RTTSource = "l3"
 		} else if ms, ok := latency[row.Name]; ok {
 			row.RTTMs = ms
-			row.RTTSource = "tcp"
+			row.RTTSource = "tls"
 		}
 		out = append(out, row)
 	}
@@ -642,10 +642,10 @@ func (e *engine) entryBad(ip string) bool {
 	return e.entryStats != nil && e.entryStats.cooling(ip, now)
 }
 
-// MeasureLatencies runs the cheap L1 TCP probe over the server list (bounded) and
-// remembers the round trip per logical server, so the list can show a number for
-// entries that were never part of an L3 verification. It does not touch the
-// running tunnel.
+// MeasureLatencies runs an L2 (TCP + TLS handshake) probe over the server list
+// (bounded) and remembers the handshake round trip per logical server, so the
+// list can show a trustworthy number for entries that were never part of an L3
+// verification. It does not touch the running tunnel.
 func MeasureLatencies(scope string) (int, error) {
 	eng.mu.Lock()
 	c := eng.client
@@ -671,10 +671,15 @@ func MeasureLatencies(scope string) (int, error) {
 	if len(targets) == 0 {
 		return 0, errors.New("no servers to measure")
 	}
+	// L2 (TCP + TLS handshake), not a bare TCP connect: an entry that only
+	// answers TCP (middlebox, blocked TLS path, local fake) showed an
+	// implausibly low latency before. The numbers in the server list now come
+	// from a handshake that actually completed.
 	runner, err := scan.New(targets, scan.Options{
-		Level:       scan.LevelTCP,
+		Level:       scan.LevelTLS,
 		Concurrency: 32,
-		L1Timeout:   3 * time.Second,
+		L2Timeout:   6 * time.Second,
+		MaxL2:       len(targets), // measure every reachable target, not only the default top 24
 		Logf:        eng.logfOrNil,
 	})
 	if err != nil {
@@ -699,7 +704,7 @@ func MeasureLatencies(scope string) (int, error) {
 	}
 	n := len(eng.latency)
 	eng.mu.Unlock()
-	eng.logfOrNil("latency: measured %d of %d targets (total known %d)", len(results), len(targets), n)
+	eng.logfOrNil("latency: L2 (TLS) measured %d of %d targets (total known %d)", len(results), len(targets), n)
 	return len(results), nil
 }
 
