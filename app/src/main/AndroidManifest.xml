@@ -61,9 +61,9 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
-            <activity
+        <activity
             android:name=".ui.Hv3WebViewActivity"
-            android:exported="true"
+            android:exported="false"
             android:label="Proton verification" />
     </application>
 

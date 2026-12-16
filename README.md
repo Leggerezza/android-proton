@@ -140,7 +140,7 @@ login path for its own apps, and a third-party one is treated as suspicious by d
 
 ## Post-quantum status (measured, not assumed)
 
-See [docs/POST-QUANTUM.md](docs/POST-QUANTUM.md) for reproduction steps and the raw numbers.
+See [docs/POST-QUANTUM.md](docs/POST-QUANTUM.md) for reproduction steps and [docs/SECURITY-NOTES.md](docs/SECURITY-NOTES.md) for how Proton's own clients handle API pinning, refresh and the entry trust model.
 
 Everything here is tied to a measurement; the probe is `core/cmd/pqprobe`.
 ```
@@ -152,8 +152,8 @@ core/cmd/pqprobe -entries api.protonmail.ch:443 -snis api.protonmail.ch
 
 | Surface | Group actually negotiated | Who decides |
 |---|---|---|
-| **Proton API** (`api.protonmail.ch`) | **X25519MLKEM768** (PQ hybrid) | client offers it first; Proton accepts |
-| **Stealth entry** (TLS 1.3 to the VPN server) | X25519 (classical) | **server**: Proton's terminator does not offer ML-KEM yet |
+| **Proton API** (`api.protonmail.ch`) | **X25519MLKEM768** (PQ hybrid) | client offers it first; Proton accepts; certificate chain + SPKI pin enforced |
+| **Stealth entry** (TLS 1.3 to the VPN server) | **X25519MLKEM768** (re-measured 2026-12-16; was classical until Dec 2026) | Proton upgraded its terminators |
 | **WireGuard** (UDP and the Stealth payload) | X25519 (Noise IK) | **server**: no PQ WireGuard exists; PSK is Proton's choice, not ours |
 
 What the client does about it:

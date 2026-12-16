@@ -35,6 +35,9 @@ func MeasureAPIKeyExchange(ctx context.Context, host string) (string, error) {
 	}
 	defer conn.Close()
 	cs := conn.(*tls.Conn).ConnectionState()
+	if perr := verifySPKIPin(cs); perr != nil {
+		return "", perr
+	}
 	group := GroupName(cs.CurveID)
 	apilastgroup.Store(group)
 	return group, nil

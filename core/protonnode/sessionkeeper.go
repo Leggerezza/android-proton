@@ -3,7 +3,9 @@ package protonnode
 
 import (
 	"context"
+	"fmt"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/leggerezza/android-proton/core/proton"
@@ -24,6 +26,16 @@ func (e *engine) refreshThroughTunnel(ctx context.Context, t *tunnel.Tunnel) err
 	apiIP := ""
 	if ips, lerr := net.LookupHost("api.protonmail.ch"); lerr == nil && len(ips) > 0 {
 		apiIP = ips[0]
+	} else {
+		// The system resolver is flaky on the networks this node targets; reuse
+		// the last address that worked instead of letting the tunnel resolver
+		// (which cannot see Proton's API) answer.
+		e.mu.Lock()
+		apiIP = e.apiIP
+		e.mu.Unlock()
+		if apiIP != "" {
+			e.logfOrNil("session: API lookup failed (%v), reusing last known IP %s", lerr, apiIP)
+		}
 	}
 	cl, err := proton.NewClient(proton.Options{
 		Dialer:  t.DialContext,
@@ -37,7 +49,18 @@ func (e *engine) refreshThroughTunnel(ctx context.Context, t *tunnel.Tunnel) err
 	if err := cl.Refresh(ctx); err != nil {
 		return err
 	}
-	e.session.setTokens(cl.Tokens())
+	tokens := cl.Tokens()
+	e.mu.Lock()
+	// Keep the direct client in step, otherwise its next call uses the rotated
+	// token and triggers a second, competing refresh.
+	e.session.setTokens(tokens)
+	if e.client != nil {
+		e.client.SetTokens(tokens)
+	}
+	if apiIP != "" && apiIP != e.apiIP {
+		e.apiIP = apiIP
+	}
+	e.mu.Unlock()
 	e.session.UpdatedAt = time.Now()
 	e.markSessionDirty()
 	e.markAuthValid()
@@ -50,22 +73,67 @@ func (e *engine) refreshThroughTunnel(ctx context.Context, t *tunnel.Tunnel) err
 	return nil
 }
 
+// refreshRetryMin is the first retry after a transient refresh failure; it
+// doubles up to refreshEvery so a dead network does not trigger a tight loop.
+const refreshRetryMin = time.Minute
+
+// refreshRetryDelay is 1m, 2m, 4m, 8m then the normal 10m cadence.
+func refreshRetryDelay(failures int) time.Duration {
+	if failures <= 1 {
+		return refreshRetryMin
+	}
+	d := refreshRetryMin << (failures - 1)
+	if d > refreshEvery || d <= 0 {
+		d = refreshEvery
+	}
+	return d
+}
+
+// isUnrecoverableRefresh separates "sign in again" from "try later".
+func isUnrecoverableRefresh(err error) bool {
+	if err == nil {
+		return false
+	}
+	if proton.IsRefreshTokenRejected(err) {
+		return true
+	}
+	return strings.Contains(err.Error(), "no refresh token")
+}
+
 // keepSession runs while a tunnel is up and renews the token on its own, so an
-// expired session no longer forces the user to sign in again by hand.
+// expired session no longer forces the user to sign in again by hand. A
+// rejected refresh token ends the loop and marks the session expired; transient
+// failures retry with backoff instead of hammering Proton every tick.
 func (e *engine) keepSession(ctx context.Context, t *tunnel.Tunnel) {
-	ticker := time.NewTicker(refreshEvery)
-	defer ticker.Stop()
+	wait := refreshEvery
+	failures := 0
 	for {
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
-			rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			err := e.refreshThroughTunnel(rctx, t)
-			cancel()
-			if err != nil {
-				e.logfOrNil("session: refresh through the tunnel failed: %v", err)
-			}
+		case <-timer.C:
 		}
+		rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := e.refreshThroughTunnel(rctx, t)
+		cancel()
+		if err == nil {
+			failures = 0
+			wait = refreshEvery
+			continue
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if isUnrecoverableRefresh(err) {
+			e.logfOrNil("auth: refresh token rejected (%v); sign-in required", err)
+			e.markAuthExpired(fmt.Errorf("refresh token rejected: %w", err))
+			return
+		}
+		failures++
+		wait = refreshRetryDelay(failures)
+		e.logfOrNil("session: refresh through the tunnel failed (%d): %v; retrying in %s",
+			failures, err, wait)
 	}
 }

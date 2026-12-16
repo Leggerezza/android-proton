@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -163,7 +164,9 @@ func Transport(opts Options) (*http.Transport, error) {
 	tr.TLSClientConfig.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
 	tr.TLSClientConfig.VerifyConnection = func(cs tls.ConnectionState) error {
 		apilastgroup.Store(GroupName(cs.CurveID))
-		return nil
+		// Chain validation already ran; this additionally requires Proton's
+		// published SPKI pin (current/hot/cold backup).
+		return verifySPKIPin(cs)
 	}
 
 	if opts.Dialer != nil {
@@ -402,9 +405,31 @@ func (c *Client) doOnce(ctx context.Context, method, url string, body, out any, 
 
 // Refresh rotates the access token. Proton refresh tokens are single-use, so
 // this is serialised and rate limited per client.
+// IsRefreshTokenRejected reports whether Proton refused the refresh token
+// itself (401, or 400/2001 on /auth/refresh). Such a session cannot recover on
+// its own: the user has to sign in again, so retrying it forever is pointless.
+func IsRefreshTokenRejected(err error) bool {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		// ProtonCore treats 400, 401 and 422 on a refresh as "force logout"
+		// (SessionManagerImpl.FORCE_LOGOUT_HTTP_CODES): the stored refresh token
+		// will never work again.
+		return apiErr.Status == 400 || apiErr.Status == 401 || apiErr.Status == 422
+	}
+	return false
+}
+
 func (c *Client) Refresh(ctx context.Context) error {
+	// Remember the pair this caller is about to rotate. If another caller
+	// rotated it while we waited for the lock, the stored tokens are already
+	// fresh: return success instead of tripping the cooldown (prompt §4:
+	// coalesce concurrent refreshes).
+	before := c.Tokens()
 	c.refreshMu.Lock()
 	defer c.refreshMu.Unlock()
+	if cur := c.Tokens(); cur.Access != before.Access || cur.Refresh != before.Refresh {
+		return nil
+	}
 
 	if !c.lastRefresh.IsZero() && time.Since(c.lastRefresh) < 10*time.Second {
 		return fmt.Errorf("refusing to refresh twice within 10s")

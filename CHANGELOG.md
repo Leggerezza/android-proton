@@ -2,6 +2,19 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/), generated with git-cliff.
 
+## 0.5.0 — 2026-12-16
+
+- **API SPKI pinning** with Proton's published current/hot/cold pins
+  (`docs/SECURITY-NOTES.md` §1, `core/proton/pinning.go`).
+- **Session refresh** now coalesces concurrent callers, stops retrying when
+  Proton rejects the refresh token (400/401/422) and backs off 1m→10m on
+  transient failures.
+- **Stealth entry now negotiates X25519MLKEM768** (measured; no client change
+  needed).
+- Hardening: HV3 WebView no longer exported, verification base allowlisted,
+  HV token removed from logcat, log screen `FLAG_SECURE`.
+- New diagnostics: `core/cmd/pincheck`, `core/cmd/certpin`.
+
 ## 0.4.0 — 2026-12-09
 
 - **Post-quantum control plane**: the API transport prefers X25519MLKEM768 and the negotiated

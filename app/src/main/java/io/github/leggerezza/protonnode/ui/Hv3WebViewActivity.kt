@@ -51,9 +51,24 @@ class Hv3WebViewActivity : ComponentActivity() {
         const val EXTRA_SIMULATE = "simulate"
     }
 
+    /** Proton verification pages only: https and a Proton-owned host. */
+    private fun isAllowedVerificationBase(value: String): Boolean {
+        val uri = Uri.parse(value)
+        if (uri.scheme != "https") return false
+        val host = uri.host?.lowercase() ?: return false
+        return host == "verify.proton.me" ||
+            host == "verify.protonmail.ch" ||
+            host == "verify.protonvpn.com" ||
+            host.endsWith(".proton.me")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val base = intent.getStringExtra(EXTRA_BASE) ?: DEFAULT_BASE
+        val requested = intent.getStringExtra(EXTRA_BASE) ?: DEFAULT_BASE
+        // Only Proton's own verification origins are accepted. The activity is not
+        // exported any more, but keeping this check means a future deep link or
+        // intent cannot load arbitrary content into the WebView.
+        val base = if (isAllowedVerificationBase(requested)) requested else DEFAULT_BASE
         val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
         val methods = intent.getStringExtra(EXTRA_METHODS) ?: "captcha"
         val url =
@@ -81,6 +96,9 @@ class Hv3WebViewActivity : ComponentActivity() {
         }
     }
 }
+
+/** Drops the query string: the verification URL carries the HV token there. */
+private fun redactUrl(url: String): String = url.substringBefore('?')
 
 @Composable
 private fun Hv3View(
@@ -143,7 +161,7 @@ private fun Hv3View(
                                     error: android.webkit.WebResourceError,
                                 ) {
                                     if (!request.isForMainFrame) return
-                                    android.util.Log.w("Hv3", "main frame error: " + request.url)
+                                    android.util.Log.w("Hv3", "main frame error: " + redactUrl(request.url.toString()))
                                     android.util.Log.w("Hv3", "page load failed: " + error.description)
                                     loadError = error.description?.toString() ?: "unknown error"
                                 }
@@ -166,7 +184,7 @@ private fun Hv3View(
                                     request: android.webkit.WebResourceRequest,
                                 ): Boolean {
                                     val target = request.url.toString()
-                                    android.util.Log.i("Hv3", "navigate: " + target)
+                                    android.util.Log.i("Hv3", "navigate: " + redactUrl(target))
                                     if (!target.startsWith("http")) {
                                         val token = request.url.getQueryParameter("token")
                                         if (!token.isNullOrEmpty()) {
@@ -197,7 +215,8 @@ private fun Hv3View(
                                         val token = payload.optString("token")
                                         android.util.Log.i(
                                             "Hv3",
-                                            "dispatch token=" + token + " type=" + payload.optString("type"),
+                                            "dispatch type=" + payload.optString("type") +
+                                                " tokenLength=" + token.length,
                                         )
                                         if (token.isNotEmpty()) {
                                             val type = payload.optString("type").ifEmpty { "captcha" }

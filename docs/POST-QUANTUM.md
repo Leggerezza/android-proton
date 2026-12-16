@@ -13,7 +13,7 @@ go run ./cmd/pqprobe -entries api.protonmail.ch:443 -snis api.protonmail.ch
 | Surface | Negotiated group | Controlled by |
 |---|---|---|
 | Proton API (`api.protonmail.ch`) | **X25519MLKEM768 (PQ hybrid)** | client offers it, Proton accepts |
-| Stealth entry (TLS 1.3 to the VPN server) | X25519 (classical) | **server** — Proton's terminator offers no ML-KEM |
+| Stealth entry (TLS 1.3 to the VPN server) | **X25519MLKEM768 (PQ hybrid)** — re-measured 2026-12-16; was classical X25519 on 2026-12-09 | Proton upgraded the terminators |
 | WireGuard (UDP and the Stealth payload) | X25519 (Noise IK) | **server** — no PQ WireGuard exists |
 
 On-device evidence (Settings → About → Re-measure):
@@ -43,6 +43,28 @@ and in an exported log:
   certificate-validating TLS probe so the value exists before anyone signs in.
 - The measured state is persisted in `files/core/security.json` and copied into every exported
   diagnostic log.
+
+## Update, 2026-12-16
+
+Proton's Stealth terminators now negotiate the hybrid group themselves. Measured
+from this workspace with the same probe:
+
+```
+156.146.54.81:443  → X25519MLKEM768 (PQ hybrid)
+212.102.44.166:443 → X25519MLKEM768 (PQ hybrid)
+89.187.178.173:443 → X25519MLKEM768 (PQ hybrid)
+```
+
+and on the device (Settings → About → Re-measure log):
+
+```
+pq: entry 89.187.178.173 negotiates X25519MLKEM768 (PQ hybrid)
+```
+
+So the outer TLS of Stealth now uses the post-quantum hybrid. The inner
+WireGuard handshake is still X25519 (Noise IK) — that part remains a Proton
+server-side decision. The client needed no change for the new group: the Chrome
+hello already offered it.
 
 ## Readiness proof
 

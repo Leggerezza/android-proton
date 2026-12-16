@@ -128,6 +128,8 @@ Proton 的风控是第三方客户端最烦人的部分，这里不粉饰，直�
 
 ## 后量子状态（以实测为准，不做假设）
 
+另见 [docs/POST-QUANTUM.md](docs/POST-QUANTUM.md) 与 [docs/SECURITY-NOTES.md](docs/SECURITY-NOTES.md)（Proton 官方客户端在证书固定、会话刷新、入口信任模型上的做法对照）。
+
 下面每个结论都对应一次实测，探针在 `core/cmd/pqprobe`：
 
 ```
@@ -139,8 +141,8 @@ core/cmd/pqprobe -entries api.protonmail.ch:443 -snis api.protonmail.ch
 
 | 面 | 实际协商的组 | 谁决定 |
 |---|---|---|
-| **Proton API**（`api.protonmail.ch`） | **X25519MLKEM768（后量子混合）** | 客户端优先提供，Proton 接受 |
-| **Stealth 入口**（到 VPN 服务器的 TLS 1.3） | X25519（经典） | **服务端**：Proton 的终止节点尚未提供 ML-KEM |
+| **Proton API**（`api.protonmail.ch`） | **X25519MLKEM768（后量子混合）** | 客户端优先提供；严格证书校验 + SPKI 固定 |
+| **Stealth 入口**（到 VPN 服务器的 TLS 1.3） | **X25519MLKEM768**（2026-12-16 复测；此前为经典 X25519） | Proton 已升级终止节点 |
 | **WireGuard**（UDP 与 Stealth 载荷） | X25519（Noise IK） | **服务端**：不存在后量子的 WireGuard；PSK 由 Proton 配置决定 |
 
 客户端做了什么：
