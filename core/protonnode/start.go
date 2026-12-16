@@ -39,8 +39,11 @@ const (
 	stageServersBudget = 20 * time.Second
 	stageScanBudget    = 30 * time.Second
 	stageCertBudget    = 15 * time.Second
-	// dataCheckTimeout is how long the post-handshake traffic probe may take.
-	dataCheckTimeout = 8 * time.Second
+	// dataCheckTimeout is how long one post-handshake traffic probe may take;
+	// dataCheckAttempts gives a fresh tunnel a second chance because the first
+	// request after the handshake can be lost while the path settles.
+	dataCheckTimeout  = 8 * time.Second
+	dataCheckAttempts = 2
 	// stableTunnel: only a tunnel that stayed up this long resets the reconnect
 	// failure counter. A tunnel that dies immediately must not cause an
 	// immediate reconnect loop.
@@ -547,9 +550,12 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 		// tunnel. Make one real HTTP request through it; only then is the tunnel
 		// reported as connected.
 		checkStart := time.Now()
-		if derr := probeTunnelData(ctx, tun.DialContext, dataCheckTimeout); derr != nil {
+		if derr := verifyTunnelData(ctx, tun); derr != nil {
 			_ = tun.Close()
-			e.markBadEntry(cand.phys.EntryIP)
+			// Do not mark the entry bad here: the WireGuard handshake succeeded,
+			// so the entry itself is fine; the data path may still be warming up
+			// or the exit temporarily blocked the probe. A hard 10-minute
+			// cooldown for that would throw away a working server.
 			lastErr = stageErr("data", derr)
 			e.logfOrNil("connect #%d: %s completed the WireGuard handshake but carries no traffic: %v",
 				seq, cand.phys.EntryIP, derr)
@@ -722,4 +728,20 @@ func reconnectWait(attempt int) time.Duration {
 		return base
 	}
 	return base - time.Duration(span) + time.Duration(rand.Int63n(2*span+1))
+}
+
+// verifyTunnelData tries the real-traffic probe up to dataCheckAttempts times
+// (one second apart, within the attempt context).
+func verifyTunnelData(ctx context.Context, tun *tunnel.Tunnel) error {
+	var err error
+	for attempt := 1; attempt <= dataCheckAttempts; attempt++ {
+		err = probeTunnelData(ctx, tun.DialContext, dataCheckTimeout)
+		if err == nil {
+			return nil
+		}
+		if attempt < dataCheckAttempts && !sleepCtx(ctx, time.Second) {
+			return ctx.Err()
+		}
+	}
+	return err
 }

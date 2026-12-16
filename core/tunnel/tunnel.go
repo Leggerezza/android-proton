@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"golang.org/x/net/dns/dnsmessage"
 	"net"
 	"net/netip"
 	"sort"
@@ -73,6 +74,10 @@ type Tunnel struct {
 	dnsMu    sync.Mutex
 	dnsCache map[string]dnsEntry
 	sniUsed  string
+	// dnsServer is the tunnel-internal DNS server (10.2.0.1); hasV6 records
+	// whether the tunnel carries IPv6, used only as an AAAA fallback.
+	dnsServer netip.Addr
+	hasV6     bool
 }
 
 // New creates the device and configures the single peer (0.0.0.0/0).
@@ -187,7 +192,7 @@ func New(cfg Config) (*Tunnel, error) {
 		return nil, fmt.Errorf("configure wireguard device: %w", err)
 	}
 
-	tun := &Tunnel{cfg: cfg, dev: dev, net: tnet, bind: bind}
+	tun := &Tunnel{cfg: cfg, dev: dev, net: tnet, bind: bind, dnsServer: dns, hasV6: cfg.EnableIPv6}
 	if b, ok := bind.(*stealth.Bind); ok {
 		tun.sniUsed = b.ServerName()
 	} else {
@@ -275,7 +280,7 @@ func (t *Tunnel) Stats() (rx, tx int64, last time.Time, err error) {
 // dnsStageTimeout bounds the in-tunnel name lookup of one DialContext call.
 // It is separate from the TCP connect budget: a slow resolver should surface as
 // a DNS failure instead of eating the whole connection timeout.
-const dnsStageTimeout = 5 * time.Second
+const dnsStageTimeout = 8 * time.Second
 
 func (t *Tunnel) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	if network != "tcp" && network != "tcp4" && network != "tcp6" {
@@ -289,18 +294,26 @@ func (t *Tunnel) DialContext(ctx context.Context, network, address string) (net.
 		return t.net.DialContext(ctx, network, address)
 	}
 	dctx, cancel := context.WithTimeout(ctx, dnsStageTimeout)
+	dnsStart := time.Now()
 	addrs, rerr := t.ResolveHost(dctx, host)
 	cancel()
 	if rerr != nil {
 		return nil, rerr
 	}
+	if d := time.Since(dnsStart); d > 300*time.Millisecond {
+		t.cfg.Logf("tunnel: dns stage took %dms", d.Milliseconds())
+	}
 	// Try IPv4 first: an unreachable AAAA answer would otherwise consume the
 	// connect deadline before the A answer is even considered.
 	sort.SliceStable(addrs, func(i, j int) bool { return addrs[i].Is4() && !addrs[j].Is4() })
 	var lastErr error
+	dialStart := time.Now()
 	for _, a := range addrs {
 		c, derr := t.net.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
 		if derr == nil {
+			if d := time.Since(dialStart); d > 300*time.Millisecond {
+				t.cfg.Logf("tunnel: tcp dial stage took %dms (%d addrs tried)", d.Milliseconds(), len(addrs))
+			}
 			return c, nil
 		}
 		lastErr = derr
@@ -328,6 +341,9 @@ type dnsEntry struct {
 }
 
 func (t *Tunnel) ResolveHost(ctx context.Context, host string) ([]netip.Addr, error) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{ip}, nil
+	}
 	// A SOCKS client such as mihomo sends hostnames, not addresses, so a music
 	// player that opens dozens of image/API connections pays a DNS round trip
 	// inside the tunnel for each new one. Cache the answer briefly instead.
@@ -339,33 +355,47 @@ func (t *Tunnel) ResolveHost(ctx context.Context, host string) ([]netip.Addr, er
 	}
 	t.dnsMu.Unlock()
 
-	addrs, err := t.net.LookupContextHost(ctx, host)
+	// IPv4 first. The AAAA query (only when IPv6 is configured and A returned
+	// nothing) goes through the same IPv4 DNS server; netstack's resolver used
+	// to block on both lanes and on the IPv6 DNS server, which made lookups
+	// take seconds on servers with partial IPv6 support.
+	aStart := time.Now()
+	addrs, err := t.queryDNS(ctx, host, dnsmessage.TypeA)
+	if d := time.Since(aStart); d > 300*time.Millisecond {
+		t.cfg.Logf("dns: A lookup took %dms (%d addrs, err=%v)", d.Milliseconds(), len(addrs), err)
+	}
+	if err == nil && len(addrs) > 0 {
+		t.cacheDNS(host, addrs)
+		return addrs, nil
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	var aaaaErr error
+	if t.hasV6 {
+		var v6 []netip.Addr
+		a6Start := time.Now()
+		v6, aaaaErr = t.queryDNS(ctx, host, dnsmessage.TypeAAAA)
+		if d := time.Since(a6Start); d > 300*time.Millisecond {
+			t.cfg.Logf("dns: AAAA lookup took %dms (%d addrs, err=%v)", d.Milliseconds(), len(v6), aaaaErr)
+		}
+		if aaaaErr == nil && len(v6) > 0 {
+			t.cacheDNS(host, v6)
+			return v6, nil
+		}
+	}
 	if err != nil {
-		// A single dropped query inside the tunnel shows up as a failed CONNECT
-		// for every app that was waiting on it. Retry once unless the answer was
-		// a real "no such host".
-		if !strings.Contains(strings.ToLower(err.Error()), "no such host") {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(150 * time.Millisecond):
-			}
-			addrs, err = t.net.LookupContextHost(ctx, host)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("tunnel: resolve %q: %w", host, err)
-		}
+		return nil, fmt.Errorf("tunnel: resolve %q: %w", host, err)
 	}
-	out := make([]netip.Addr, 0, len(addrs))
-	for _, a := range addrs {
-		if ip, err := netip.ParseAddr(a); err == nil {
-			out = append(out, ip)
-		}
+	if aaaaErr != nil {
+		return nil, fmt.Errorf("tunnel: resolve %q: %w", host, aaaaErr)
 	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("tunnel: resolve %q: no usable address", host)
-	}
+	return nil, fmt.Errorf("tunnel: resolve %q: no usable address", host)
+}
+
+func (t *Tunnel) cacheDNS(host string, addrs []netip.Addr) {
 	t.dnsMu.Lock()
+	defer t.dnsMu.Unlock()
 	if t.dnsCache == nil {
 		t.dnsCache = make(map[string]dnsEntry)
 	}
@@ -375,9 +405,7 @@ func (t *Tunnel) ResolveHost(ctx context.Context, host string) ([]netip.Addr, er
 			break
 		}
 	}
-	t.dnsCache[host] = dnsEntry{addrs: out, expires: time.Now().Add(dnsTTL)}
-	t.dnsMu.Unlock()
-	return out, nil
+	t.dnsCache[host] = dnsEntry{addrs: addrs, expires: time.Now().Add(dnsTTL)}
 }
 
 // DialUDP opens a UDP socket inside the tunnel, connected to address

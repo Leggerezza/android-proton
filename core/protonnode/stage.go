@@ -31,12 +31,15 @@ func failureCode(err error) string {
 	if err == nil {
 		return ""
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "budget"
-	}
+	// A stage that already knows where it failed wins over the generic
+	// deadline label: a data-probe timeout is a data failure, not the 90 s
+	// attempt budget. "budget" is only for untagged deadline errors.
 	var se *stageError
 	if errors.As(err, &se) {
 		return se.Stage
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "budget"
 	}
 	return "error"
 }

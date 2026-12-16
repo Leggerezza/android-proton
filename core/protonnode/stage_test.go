@@ -20,8 +20,11 @@ func TestStageErrorCodes(t *testing.T) {
 	if failureCode(base) != "error" {
 		t.Fatalf("failureCode(plain) = %q, want error", failureCode(base))
 	}
-	if failureCode(stageErr("handshake", context.DeadlineExceeded)) != "budget" {
-		t.Fatalf("a deadline must be reported as budget")
+	if failureCode(stageErr("handshake", context.DeadlineExceeded)) != "handshake" {
+		t.Fatalf("a staged deadline must keep its stage (data probe timeout is a data failure)")
+	}
+	if failureCode(context.DeadlineExceeded) != "budget" {
+		t.Fatalf("an untagged deadline must be reported as budget")
 	}
 	if failureCode(nil) != "" {
 		t.Fatalf("failureCode(nil) must be empty")
