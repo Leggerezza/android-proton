@@ -16,9 +16,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -75,6 +77,14 @@ type Server struct {
 	UDPIdleTimeout time.Duration
 	// UDPMaxSessions caps the dst -> socket map per association (default 64).
 	UDPMaxSessions int
+
+	// SummaryInterval controls how often the data-plane counters are logged and
+	// reset (default one minute).
+	SummaryInterval time.Duration
+	// Data-plane counters since the last summary.
+	failByClass map[string]int
+	dialTotalMS int64
+	dialCount   int
 
 	// Failure log aggregation: the same failure class is printed once per second
 	// and the next line carries the number folded into it.
@@ -134,6 +144,10 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	}
 	defer ln.Close()
 	s.limiter = make(chan struct{}, s.MaxConns)
+	if s.SummaryInterval == 0 {
+		s.SummaryInterval = time.Minute
+	}
+	go s.summaryLoop(ctx)
 	s.Logf("socks5: listening on %s", ln.Addr())
 
 	go func() {
@@ -193,6 +207,7 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 
 	dialCtx, cancel := context.WithTimeout(ctx, s.DialTimeout)
 	defer cancel()
+	dialStart := time.Now()
 	upstream, err := s.Dial(dialCtx, "tcp", target)
 	if err != nil {
 		// The destination is user data: log the SOCKS reply code and the failure
@@ -210,7 +225,7 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
-	s.countConnect()
+	s.noteConnect(time.Since(dialStart))
 	relay(c, upstream)
 }
 
@@ -315,37 +330,14 @@ func writeReply(c net.Conn, rep byte, bound net.Addr) error {
 }
 
 func replyForError(err error) byte {
-	var ne net.Error
-	if errors.As(err, &ne) && ne.Timeout() {
-		return repHostUnreachable
-	}
-	msg := err.Error()
-	switch {
-	case containsAny(msg, "refused"):
+	switch errorClass(err) {
+	case "refused":
 		return repConnectionRefused
-	case containsAny(msg, "no such host", "no route to host", "network is unreachable"):
+	case "timeout", "dns", "unreachable":
 		return repHostUnreachable
 	default:
 		return repGeneralFailure
 	}
-}
-
-func containsAny(s string, subs ...string) bool {
-	for _, sub := range subs {
-		if len(sub) <= len(s) && indexOf(s, sub) >= 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func indexOf(s, sub string) int {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return i
-		}
-	}
-	return -1
 }
 
 // relay copies bytes in both directions until either side closes.
@@ -382,18 +374,44 @@ func addressFamily(target string) string {
 	return "family=ipv4"
 }
 
-// errorClass reduces a dial error to a short, non-identifying class.
+// errorClass reduces a dial error to a short, non-identifying class. It checks
+// the structured error types first (a context deadline, a DNS error, a socket
+// errno) and only then falls back to the message text of the tunnel's wrapped
+// errors.
 func errorClass(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return "timeout"
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return "dns"
+	}
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "refused"
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		return "unreachable"
+	case errors.Is(err, syscall.ECONNRESET):
+		return "reset"
+	}
 	msg := strings.ToLower(err.Error())
 	switch {
+	case strings.Contains(msg, "no such host"), strings.Contains(msg, "not found"),
+		strings.Contains(msg, "lookup"), strings.Contains(msg, "resolve"):
+		return "dns"
 	case strings.Contains(msg, "network is unreachable"), strings.Contains(msg, "no route"):
 		return "unreachable"
 	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
 		return "timeout"
 	case strings.Contains(msg, "refused"):
 		return "refused"
-	case strings.Contains(msg, "no such host"), strings.Contains(msg, "not found"), strings.Contains(msg, "lookup"):
-		return "dns"
 	case strings.Contains(msg, "reset"):
 		return "reset"
 	default:
@@ -406,7 +424,14 @@ func errorClass(err error) string {
 // same (reply, family, class) triple is printed at most once per second, and the
 // next line reports how many were folded into it.
 func (s *Server) logConnectFailure(rep byte, target string, err error) {
-	key := fmt.Sprintf("%#x/%s/%s", rep, addressFamily(target), errorClass(err))
+	class := errorClass(err)
+	s.mu.Lock()
+	if s.failByClass == nil {
+		s.failByClass = map[string]int{}
+	}
+	s.failByClass[class]++
+	s.mu.Unlock()
+	key := fmt.Sprintf("%#x/%s/%s", rep, addressFamily(target), class)
 	s.failMu.Lock()
 	now := time.Now()
 	if key == s.lastFailKey && now.Sub(s.lastFailAt) < time.Second {
@@ -420,10 +445,10 @@ func (s *Server) logConnectFailure(rep byte, target string, err error) {
 	s.failSuppressed = 0
 	s.failMu.Unlock()
 	if suppressed > 0 {
-		s.Logf("socks5: CONNECT failed (rep %#x, %s, %s) x%d", rep, addressFamily(target), errorClass(err), suppressed+1)
+		s.Logf("socks5: CONNECT failed (rep %#x, %s, %s) x%d", rep, addressFamily(target), class, suppressed+1)
 		return
 	}
-	s.Logf("socks5: CONNECT failed (rep %#x, %s, %s)", rep, addressFamily(target), errorClass(err))
+	s.Logf("socks5: CONNECT failed (rep %#x, %s, %s)", rep, addressFamily(target), class)
 }
 
 // logQuietFailure aggregates client-side protocol noise (health probes that
@@ -450,21 +475,79 @@ func (s *Server) logQuietFailure(kind string, err error) {
 	s.Logf("socks5: %s (%s)", kind, errorClass(err))
 }
 
-// countConnect aggregates successful CONNECTs: logging each one flooded the
-// persistent log (24k lines in a day) and buried the failures.
-func (s *Server) countConnect() {
+// noteConnect records one successful CONNECT and how long the dial took;
+// per-connection logging flooded the persistent log (24k lines in a day), so
+// summaryLoop prints the counters once per interval instead.
+func (s *Server) noteConnect(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
 	s.mu.Lock()
 	s.connects++
-	n := s.connects
-	last := s.connectLogged
-	if last.IsZero() || time.Since(last) >= time.Minute {
-		s.connectLogged = time.Now()
-		s.connects = 0
-	}
+	s.dialCount++
+	s.dialTotalMS += d.Milliseconds()
 	s.mu.Unlock()
-	if n > 0 && (last.IsZero() || time.Since(last) >= time.Minute) {
-		if s.Logf != nil {
-			s.Logf("socks5: %d CONNECTs established", n)
+}
+
+// takeStats reads and resets the counters for the summary.
+func (s *Server) takeStats() (ok int, fails map[string]int, totalMS int64, count int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ok, fails, totalMS, count = s.connects, s.failByClass, s.dialTotalMS, s.dialCount
+	s.connects, s.failByClass, s.dialTotalMS, s.dialCount = 0, nil, 0, 0
+	return
+}
+
+// Stats returns the counters accumulated since the last summary: successful
+// CONNECTs, failures by class, and the average dial time.
+func (s *Server) Stats() (ok int, failures map[string]int, avgDialMS int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dialCount > 0 {
+		avgDialMS = s.dialTotalMS / int64(s.dialCount)
+	}
+	failures = make(map[string]int, len(s.failByClass))
+	for k, v := range s.failByClass {
+		failures[k] = v
+	}
+	return s.connects, failures, avgDialMS
+}
+
+// summaryLoop logs one compact line per SummaryInterval when there was
+// activity, then resets the counters.
+func (s *Server) summaryLoop(ctx context.Context) {
+	t := time.NewTicker(s.SummaryInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			ok, fails, totalMS, count := s.takeStats()
+			if ok == 0 && len(fails) == 0 {
+				continue
+			}
+			line := fmt.Sprintf("socks5: %s summary: %d CONNECT ok", s.SummaryInterval, ok)
+			if len(fails) > 0 {
+				total := 0
+				keys := make([]string, 0, len(fails))
+				for k, v := range fails {
+					keys = append(keys, k)
+					total += v
+				}
+				sort.Strings(keys)
+				parts := make([]string, 0, len(keys))
+				for _, k := range keys {
+					parts = append(parts, fmt.Sprintf("%s=%d", k, fails[k]))
+				}
+				line += fmt.Sprintf(", %d failed (%s)", total, strings.Join(parts, ", "))
+			}
+			if count > 0 {
+				line += fmt.Sprintf(", avg connect %dms", totalMS/int64(count))
+			}
+			if s.Logf != nil {
+				s.Logf("%s", line)
+			}
 		}
 	}
 }

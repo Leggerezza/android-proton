@@ -5,6 +5,7 @@
 package tunnel
 
 import (
+	"sort"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -271,11 +272,43 @@ func (t *Tunnel) Stats() (rx, tx int64, last time.Time, err error) {
 
 // DialContext opens a TCP connection through the tunnel. Domain names are
 // resolved by the in-tunnel DNS server, so no plaintext lookup leaks.
+// dnsStageTimeout bounds the in-tunnel name lookup of one DialContext call.
+// It is separate from the TCP connect budget: a slow resolver should surface as
+// a DNS failure instead of eating the whole connection timeout.
+const dnsStageTimeout = 5 * time.Second
+
 func (t *Tunnel) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	if network != "tcp" && network != "tcp4" && network != "tcp6" {
 		return nil, fmt.Errorf("tunnel: only tcp is supported, got %q", network)
 	}
-	return t.net.DialContext(ctx, "tcp", address)
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel: bad address %q: %w", address, err)
+	}
+	if net.ParseIP(host) != nil {
+		return t.net.DialContext(ctx, network, address)
+	}
+	dctx, cancel := context.WithTimeout(ctx, dnsStageTimeout)
+	addrs, rerr := t.ResolveHost(dctx, host)
+	cancel()
+	if rerr != nil {
+		return nil, rerr
+	}
+	// Try IPv4 first: an unreachable AAAA answer would otherwise consume the
+	// connect deadline before the A answer is even considered.
+	sort.SliceStable(addrs, func(i, j int) bool { return addrs[i].Is4() && !addrs[j].Is4() })
+	var lastErr error
+	for _, a := range addrs {
+		c, derr := t.net.DialContext(ctx, network, net.JoinHostPort(a.String(), port))
+		if derr == nil {
+			return c, nil
+		}
+		lastErr = derr
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("tunnel: no address for %s", host)
+	}
+	return nil, lastErr
 }
 
 // DialTCPAddrPort is the netip-typed variant.
