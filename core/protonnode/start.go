@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand"
 	"net"
 	"strings"
 	"sync"
@@ -30,6 +31,20 @@ const (
 	// retried before switching servers while gameLock is on (PROMPT.md 7:
 	// switching servers kills every game session, so it is the last resort).
 	gameLockRounds = 3
+	// connectAttemptBudget caps one full selection + handshake + data check
+	// cycle, so a chain of slow API calls, scans and handshakes can never make a
+	// single "connect" take minutes.
+	connectAttemptBudget = 90 * time.Second
+	// Per-stage caps inside that budget.
+	stageServersBudget = 20 * time.Second
+	stageScanBudget    = 30 * time.Second
+	stageCertBudget    = 15 * time.Second
+	// dataCheckTimeout is how long the post-handshake traffic probe may take.
+	dataCheckTimeout = 8 * time.Second
+	// stableTunnel: only a tunnel that stayed up this long resets the reconnect
+	// failure counter. A tunnel that dies immediately must not cause an
+	// immediate reconnect loop.
+	stableTunnel = 30 * time.Second
 )
 
 // startConfig is the JSON accepted by Start(). Zero values pick the defaults
@@ -299,9 +314,6 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 	defer close(run.done)
 	attempt := 0
 	sameServerFailures := 0
-	// reconnectBackoff is indexed by consecutive failures; index 0 means "retry
-	// right away", which is what happens after a tunnel that had been up drops.
-	reconnectBackoff := []time.Duration{0, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second}
 	lockedServer := run.cfg.Server
 	for {
 		if ctx.Err() != nil {
@@ -310,11 +322,7 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 		}
 		if attempt > 0 {
 			e.setState(stateReconnecting)
-			idx := attempt
-			if idx >= len(reconnectBackoff) {
-				idx = len(reconnectBackoff) - 1
-			}
-			wait := reconnectBackoff[idx]
+			wait := reconnectWait(attempt)
 			if wait > 0 {
 				e.logfOrNil("reconnect: attempt %d in %s", attempt+1, wait)
 				if !sleepCtx(ctx, wait) {
@@ -377,23 +385,32 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 		}
 		sameServerFailures = 0
 		e.setState(stateConnected)
+		upStart := time.Now()
 		if err := e.serve(ctx, run); err != nil {
 			run.setError(err)
-			e.logfOrNil("tunnel lost: %v", err)
+			e.logfOrNil("tunnel lost after %s: %v", time.Since(upStart).Truncate(time.Second), err)
 		}
 		e.teardown(run)
 		if ctx.Err() != nil {
 			e.setState(stateIdle)
 			return
 		}
-		// The tunnel had been up, so the next attempt reconnects right away with
-		// the last verified entries instead of waiting out a backoff.
-		attempt = 0
+		// Only a tunnel that stayed up resets the failure counter. A tunnel that
+		// dies right after coming up keeps the counter, so the backoff grows
+		// instead of reconnecting in a tight loop.
+		if up := time.Since(upStart); up >= stableTunnel {
+			attempt = 0
+		} else {
+			e.logfOrNil("reconnect: tunnel was up only %s, keeping the failure counter at %d",
+				up.Truncate(time.Second), attempt)
+		}
 	}
 }
 
 // connectOnce performs one full selection + handshake cycle.
-func (e *engine) connectOnce(ctx context.Context, run *runState) error {
+func (e *engine) connectOnce(parent context.Context, run *runState) error {
+	ctx, budgetCancel := context.WithTimeout(parent, connectAttemptBudget)
+	defer budgetCancel()
 	e.setState(stateScanning)
 	e.mu.Lock()
 	c := e.client
@@ -402,7 +419,9 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 	if c == nil {
 		return errNotInitialized
 	}
-	servers, err := e.servers(ctx)
+	sctx, scancel := context.WithTimeout(ctx, stageServersBudget)
+	servers, err := e.servers(sctx)
+	scancel()
 	if err != nil {
 		return err
 	}
@@ -414,15 +433,20 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 	if run.cfg.Transport == tunnel.TransportUDP {
 		port = wireGuardUDPPort()
 	}
-	picks, err := e.pickCandidates(ctx, servers, candidates, run.cfg, port)
+	pctx, pcancel := context.WithTimeout(ctx, stageScanBudget)
+	picks, err := e.pickCandidates(pctx, servers, candidates, run.cfg, port)
+	pcancel()
 	if err != nil {
 		return err
 	}
 	if len(picks) == 0 {
 		return errors.New("no reachable Proton entry")
 	}
-	if err := e.ensureCertificate(ctx); err != nil {
-		return err
+	cctx, ccancel := context.WithTimeout(ctx, stageCertBudget)
+	certErr := e.ensureCertificate(cctx)
+	ccancel()
+	if certErr != nil {
+		return certErr
 	}
 	e.mu.Lock()
 	kp, kperr := e.session.keyPair()
@@ -494,6 +518,20 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 			continue
 		}
 		handshake := time.Since(start).Milliseconds()
+		// A completed WireGuard handshake is not yet proof that data crosses the
+		// tunnel. Make one real HTTP request through it; only then is the tunnel
+		// reported as connected.
+		checkStart := time.Now()
+		if derr := probeTunnelData(ctx, tun.DialContext, dataCheckTimeout); derr != nil {
+			_ = tun.Close()
+			e.markBadEntry(cand.phys.EntryIP)
+			lastErr = derr
+			e.logfOrNil("tunnel: %s completed the WireGuard handshake but carries no traffic: %v",
+				cand.phys.EntryIP, derr)
+			continue
+		}
+		dataMS := time.Since(checkStart).Milliseconds()
+		e.logfOrNil("tunnel: data check passed in %dms", dataMS)
 		run.setTunnel(tun, nil)
 		run.setConnected(cand.server.Name, cand.phys.EntryIP, tun.ServerName(), handshake)
 		e.mu.Lock()
@@ -502,7 +540,8 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 		e.savePrefs()
 		e.pins.save(e)
 		e.logEntryKeyExchange(cand.phys.EntryIP, tun.ServerName())
-		e.logfOrNil("tunnel up in %dms (sni %s)", handshake, tun.ServerName())
+		e.logfOrNil("tunnel up in %dms (handshake %dms, data %dms, sni %s)",
+			handshake+dataMS, handshake, dataMS, tun.ServerName())
 		// The tunnel is the only reliable path to Proton on an intercepted
 		// network, so keep the session alive from inside it.
 		e.stopKeeper()
@@ -592,25 +631,9 @@ func (e *engine) healthLoop(ctx context.Context, tun *tunnel.Tunnel, cancel cont
 	}
 }
 
-// probeThroughTunnel proves that TCP really flows through the tunnel: a plain
-// HTTP/1.1 request to a well-known host, no TLS (cheaper and it also works
-// when the exit blocks 443).
+// probeThroughTunnel is the health-loop wrapper around the shared data probe.
 func probeThroughTunnel(ctx context.Context, tun *tunnel.Tunnel) bool {
-	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	conn, err := tun.DialContext(dctx, "tcp", "www.gstatic.com:80")
-	if err != nil {
-		return false
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(8 * time.Second))
-	req := "HEAD /generate_204 HTTP/1.1\r\nHost: www.gstatic.com\r\nConnection: close\r\n\r\n"
-	if _, err := conn.Write([]byte(req)); err != nil {
-		return false
-	}
-	buf := make([]byte, 1)
-	n, _ := conn.Read(buf)
-	return n > 0
+	return probeTunnelData(ctx, tun.DialContext, 10*time.Second) == nil
 }
 
 // teardown closes the SOCKS listener and the tunnel of the current attempt.
@@ -647,4 +670,30 @@ func wireGuardUDPPort() int {
 		return p
 	}
 	return 51820
+}
+
+// reconnectBackoff is indexed by consecutive failures; index 0 means "retry
+// right away", which is what happens after a stable tunnel drops.
+var reconnectBackoff = []time.Duration{0, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second}
+
+// reconnectWait returns the backoff for the given failure count with ±20%
+// jitter, so many devices (or repeated runs on one device) do not retry in
+// lockstep against the same entry.
+func reconnectWait(attempt int) time.Duration {
+	if attempt <= 0 {
+		return 0
+	}
+	idx := attempt
+	if idx >= len(reconnectBackoff) {
+		idx = len(reconnectBackoff) - 1
+	}
+	base := reconnectBackoff[idx]
+	if base == 0 {
+		return 0
+	}
+	span := int64(base) / 5
+	if span <= 0 {
+		return base
+	}
+	return base - time.Duration(span) + time.Duration(rand.Int63n(2*span+1))
 }
