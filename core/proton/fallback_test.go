@@ -52,3 +52,49 @@ func TestDoFallsBackToAlternateHost(t *testing.T) {
 		t.Fatalf("alt hits = %d, want 1", altHits)
 	}
 }
+
+// A connection that is closed before any response is a transport error; it must
+// take the same alternate-host path as a 5xx.
+func TestDoFallsBackAfterTransportError(t *testing.T) {
+	var primaryHits, altHits int32
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&primaryHits, 1)
+		if hj, ok := w.(http.Hijacker); ok {
+			if conn, _, herr := hj.Hijack(); herr == nil {
+				_ = conn.Close()
+				return
+			}
+		}
+		http.Error(w, "no answer", http.StatusBadGateway)
+	}))
+	defer primary.Close()
+	alt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&altHits, 1)
+		_, _ = w.Write([]byte("{\"Code\":1000,\"X\":\"ok\"}"))
+	}))
+	defer alt.Close()
+
+	c, err := NewClient(Options{Timeout: 5 * time.Second, RetryBackoff: time.Millisecond})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	c.CoreBase = primary.URL
+	c.VPNBase = primary.URL
+	c.AltBase = alt.URL
+
+	var out struct {
+		X string `json:"X"`
+	}
+	if err := c.CoreGet(context.Background(), "/path", &out, true); err != nil {
+		t.Fatalf("CoreGet: %v", err)
+	}
+	if out.X != "ok" {
+		t.Fatalf("X = %q, want ok", out.X)
+	}
+	if atomic.LoadInt32(&primaryHits) != 3 {
+		t.Fatalf("primary hits = %d, want 3", primaryHits)
+	}
+	if atomic.LoadInt32(&altHits) != 1 {
+		t.Fatalf("alt hits = %d, want 1", altHits)
+	}
+}

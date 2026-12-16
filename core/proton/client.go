@@ -106,6 +106,9 @@ type Client struct {
 
 // Options configures the API client.
 type Options struct {
+	// RetryBackoff is the first retry delay in do() (default 2s). Tests set it
+	// small; the default is what production uses.
+	RetryBackoff time.Duration
 	// APIIP pins the TCP destination while the URL keeps its host name, so the
 	// TLS handshake still validates api.protonmail.ch's certificate. A poisoned
 	// or fake-ip DNS therefore cannot redirect the API.
@@ -136,7 +139,7 @@ func NewClient(opts Options) (*Client, error) {
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
-	return &Client{
+	c := &Client{
 		HTTP:       &http.Client{Transport: tr, Timeout: timeout},
 		VPNBase:    VPNBase,
 		CoreBase:   CoreBase,
@@ -144,7 +147,9 @@ func NewClient(opts Options) (*Client, error) {
 		AppVersion: DefaultAppVersion,
 		UserAgent:  DefaultUserAgent,
 		Logf:       func(string, ...any) {},
-	}, nil
+		retryBackoff: opts.RetryBackoff,
+	}
+	return c, nil
 }
 
 // Transport returns the http.Transport used for the Proton API.
