@@ -65,6 +65,8 @@ type engine struct {
 
 	state     string
 	lastError string
+	// lastFailureStage is the stage code of the last failed connect (empty when connected).
+	lastFailureStage string
 
 	run    *runState
 	runCfg startConfig

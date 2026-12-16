@@ -369,10 +369,12 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 				return
 			}
 			run.setError(err)
+			code := failureCode(err)
 			e.mu.Lock()
 			e.lastError = err.Error()
+			e.lastFailureStage = code
 			e.mu.Unlock()
-			e.logfOrNil("connect #%d failed: %v", seq, err)
+			e.logfOrNil("connect #%d failed [%s]: %v", seq, code, err)
 			run.bumpReconnects()
 			sameServerFailures++
 			// A network that drops UDP cannot be fixed by retrying it: fall back to
@@ -400,6 +402,9 @@ func (e *engine) supervise(ctx context.Context, run *runState) {
 			continue
 		}
 		sameServerFailures = 0
+		e.mu.Lock()
+		e.lastFailureStage = ""
+		e.mu.Unlock()
 		e.setState(stateConnected)
 		upStart := time.Now()
 		if err := e.serve(ctx, run); err != nil {
@@ -441,11 +446,11 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 	servers, err := e.servers(sctx)
 	scancel()
 	if err != nil {
-		return err
+		return stageErr("servers", err)
 	}
 	candidates := selectCandidates(servers, &run.cfg, tier)
 	if len(candidates) == 0 {
-		return errors.New("no server matches the configured filter")
+		return stageErr("scan", errors.New("no server matches the configured filter"))
 	}
 	port := stealthPort()
 	if run.cfg.Transport == tunnel.TransportUDP {
@@ -455,26 +460,26 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 	picks, err := e.pickCandidates(pctx, servers, candidates, run.cfg, port)
 	pcancel()
 	if err != nil {
-		return err
+		return stageErr("scan", err)
 	}
 	if len(picks) == 0 {
-		return errors.New("no reachable Proton entry")
+		return stageErr("scan", errors.New("no reachable Proton entry"))
 	}
 	cctx, ccancel := context.WithTimeout(ctx, stageCertBudget)
 	certErr := e.ensureCertificate(cctx)
 	ccancel()
 	if certErr != nil {
-		return certErr
+		return stageErr("cert", certErr)
 	}
 	e.mu.Lock()
 	kp, kperr := e.session.keyPair()
 	e.mu.Unlock()
 	if kperr != nil {
-		return kperr
+		return stageErr("local", kperr)
 	}
 	hello, err := stealth.HelloFromName(run.cfg.Fingerprint)
 	if err != nil {
-		return err
+		return stageErr("local", err)
 	}
 	var lastErr error
 	for i, cand := range picks {
@@ -512,8 +517,8 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 		})
 		if terr != nil {
 			e.markBadEntry(cand.phys.EntryIP)
-			lastErr = terr
-			e.logfOrNil("connect #%d: attempt failed: %v", seq, terr)
+			lastErr = stageErr("handshake", terr)
+			e.logfOrNil("connect #%d: attempt failed [handshake]: %v", seq, terr)
 			continue
 		}
 		start := time.Now()
@@ -531,8 +536,8 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 		if herr != nil {
 			_ = tun.Close()
 			e.markBadEntry(cand.phys.EntryIP)
-			lastErr = herr
-			e.logfOrNil("connect #%d: attempt failed: %v", seq, herr)
+			lastErr = stageErr("handshake", herr)
+			e.logfOrNil("connect #%d: attempt failed [handshake]: %v", seq, herr)
 			continue
 		}
 		handshake := time.Since(start).Milliseconds()
@@ -543,7 +548,7 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 		if derr := probeTunnelData(ctx, tun.DialContext, dataCheckTimeout); derr != nil {
 			_ = tun.Close()
 			e.markBadEntry(cand.phys.EntryIP)
-			lastErr = derr
+			lastErr = stageErr("data", derr)
 			e.logfOrNil("connect #%d: %s completed the WireGuard handshake but carries no traffic: %v",
 				seq, cand.phys.EntryIP, derr)
 			continue
@@ -572,7 +577,7 @@ func (e *engine) connectOnce(parent context.Context, run *runState) error {
 		return nil
 	}
 	if lastErr == nil {
-		lastErr = errors.New("no candidate had a usable WireGuard key")
+		lastErr = stageErr("handshake", errors.New("no candidate had a usable WireGuard key"))
 	}
 	return lastErr
 }

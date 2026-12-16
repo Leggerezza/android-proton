@@ -19,9 +19,13 @@ func DiagnosticsState() string {
 	apiIP := eng.apiIP
 	es := eng.entryStats
 	ss := eng.sniStats
+	stage := eng.lastFailureStage
 	eng.mu.Unlock()
 
 	out := map[string]any{"networkFingerprint": fp}
+	if stage != "" {
+		out["lastFailureStage"] = stage
+	}
 	if apiIP != "" {
 		out["apiIP"] = apiIP
 	}
