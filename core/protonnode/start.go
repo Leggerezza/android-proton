@@ -450,6 +450,10 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 		// feature; on the others adding the address would make IPv6 dials hang
 		// instead of failing fast, so it is decided per server.
 		enableIPv6 := run.cfg.IPv6 && cand.server.IsIPv6Supported()
+		var sniStats stealth.SNIStats
+		if e.sniStats != nil {
+			sniStats = e.sniStats.forEntry(cand.phys.EntryIP)
+		}
 		tun, terr := tunnel.New(tunnel.Config{
 			ServerIP:   cand.phys.EntryIP,
 			Port:       port,
@@ -462,6 +466,7 @@ func (e *engine) connectOnce(ctx context.Context, run *runState) error {
 			EnableIPv6: enableIPv6,
 			Logf:       e.logfOrNil,
 			Pins:       &e.pins,
+			SNIStats:   sniStats,
 		})
 		if terr != nil {
 			e.markBadEntry(cand.phys.EntryIP)

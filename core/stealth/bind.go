@@ -9,7 +9,9 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	utls "github.com/refraction-networking/utls"
@@ -69,6 +71,16 @@ type Config struct {
 	// Proton rotates certificates, so a CA-based check is not possible; pinning
 	// at least detects a silent man-in-the-middle swap.
 	Pins PinStore
+	// SNIStats records which (SNI, ClientHello) combinations actually completed
+	// the handshake, so a later connection starts from what worked.
+	SNIStats SNIStats
+}
+
+// SNIStats is the learning hook for the TLS parameter combinations. Score
+// reports historical successes and failures; Record adds one outcome.
+type SNIStats interface {
+	Score(sni, hello string) (success, failure int)
+	Record(sni, hello string, ok bool)
 }
 
 // PinStore remembers the certificate fingerprint seen for an entry address.
@@ -89,6 +101,7 @@ type Bind struct {
 	// entry stops burning ten handshakes at five seconds each.
 	sniFails map[string]int
 	tlsFails int
+	stats    SNIStats
 	ep       *Endpoint
 
 	connMu sync.Mutex
@@ -144,6 +157,7 @@ func NewBind(cfg Config) (*Bind, error) {
 		cfg:     cfg,
 		addr:    ap.String(),
 		snis:    snis,
+		stats:   cfg.SNIStats,
 		ep:      &Endpoint{addr: ap},
 		ts:      newTunSafeState(),
 		scratch: make([]byte, 65535),
@@ -172,22 +186,74 @@ func (b *Bind) rotateSNI() {
 	if len(b.snis) <= 1 {
 		return
 	}
-	// Pick the untried/least-failing name instead of blindly rotating: on some
-	// networks only one of the pool's domains gets through.
-	best, bestFails := -1, 0
+	// Rank candidates: names that already failed in this connection are
+	// penalised; among the rest, prefer the one with the best historical
+	// success rate for this ClientHello (the stored SNI stats). With no stats
+	// this degrades to "first name that has not failed yet", which is the old
+	// behaviour and keeps the pool order intact.
+	hello := b.cfg.Hello.Str()
+	best, bestScore := -1, -1e9
 	for i := 1; i <= len(b.snis); i++ {
 		idx := (b.sniAt + i) % len(b.snis)
-		f := b.sniFails[b.snis[idx]]
-		if best == -1 || f < bestFails {
-			best, bestFails = idx, f
+		sni := b.snis[idx]
+		score := 0.0
+		if b.sniFails[sni] > 0 {
+			score -= 10
 		}
-		if f == 0 {
-			break
+		if b.stats != nil {
+			if ok, fail := b.stats.Score(sni, hello); ok+fail > 0 {
+				score += float64(ok) / float64(ok+fail)
+			}
+		}
+		if score > bestScore {
+			best, bestScore = idx, score
 		}
 	}
 	if best >= 0 {
 		b.sniAt = best
 	}
+}
+
+// recordSNI feeds one handshake outcome into the optional statistics store.
+func (b *Bind) recordSNI(sni string, ok bool) {
+	if b.stats != nil {
+		b.stats.Record(sni, b.cfg.Hello.Str(), ok)
+	}
+}
+
+// classifyHandshakeError turns a TLS failure into a stable short label. The
+// labels separate "the peer closed the connection" (typically an SNI-based
+// block) from timeouts, resets, TLS alerts and local errors, so logs show what
+// actually happened instead of one generic message.
+func classifyHandshakeError(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	switch {
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "eof"
+	case errors.Is(err, syscall.ECONNRESET):
+		return "reset"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "refused"
+	case errors.Is(err, syscall.ECONNABORTED):
+		return "aborted"
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return "timeout"
+	}
+	if strings.Contains(err.Error(), "remote error:") {
+		return "tls-alert"
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "does not look like a TLS handshake"):
+		return "not-tls"
+	case strings.Contains(msg, "use of closed network connection"):
+		return "closed"
+	}
+	return "other"
 }
 
 // Endpoint returns the (single) endpoint this bind talks to.
@@ -316,20 +382,23 @@ func (b *Bind) getConn() (net.Conn, error) {
 		_ = uc.Close()
 		b.tcp = nil
 		b.tls = nil
+		class := classifyHandshakeError(err)
 		b.noteSNIFailure(sni)
+		b.recordSNI(sni, false)
 		b.rotateSNI()
 		b.tlsFails++
 		if b.tlsFails >= maxTLSFailsPerEntry {
-			b.cfg.Logf("stealth: giving up on %s after %d failed handshakes", b.addr, b.tlsFails)
-			return nil, fmt.Errorf("stealth: %d TLS handshakes failed for %s: %w", b.tlsFails, b.addr, err)
+			b.cfg.Logf("stealth: giving up on %s after %d failed handshakes (last: %s)", b.addr, b.tlsFails, class)
+			return nil, fmt.Errorf("stealth: %d TLS handshakes failed for %s (last: %s): %w", b.tlsFails, b.addr, class, err)
 		}
-		b.cfg.Logf("stealth: TLS handshake with %s failed using sni %q (%v); next attempt uses %q",
-			b.addr, sni, err, b.currentSNI())
-		return nil, fmt.Errorf("stealth: TLS handshake with %s (sni %s): %w", b.addr, sni, err)
+		b.cfg.Logf("stealth: TLS handshake with %s failed using sni %q (%s); next attempt uses %q",
+			b.addr, sni, class, b.currentSNI())
+		return nil, fmt.Errorf("stealth: TLS handshake with %s (sni %s, %s): %w", b.addr, sni, class, err)
 	}
 	_ = uc.SetDeadline(time.Time{})
 	b.tlsFails = 0
 	b.noteSNISuccess(sni)
+	b.recordSNI(sni, true)
 	if err := b.checkPin(uc); err != nil {
 		_ = uc.Close()
 		b.tcp = nil

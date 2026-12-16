@@ -58,6 +58,7 @@ type Config struct {
 	Hello      utls.ClientHelloID
 	Transport  string           // "stealth" (default) or "udp"
 	Pins       stealth.PinStore // optional certificate pin store (TOFU)
+	SNIStats   stealth.SNIStats // optional per-(SNI, hello) success statistics
 	Logf       func(format string, args ...any)
 }
 
@@ -157,6 +158,7 @@ func New(cfg Config) (*Tunnel, error) {
 			Hello:      cfg.Hello,
 			Logf:       cfg.Logf,
 			Pins:       cfg.Pins,
+			SNIStats:   cfg.SNIStats,
 		})
 		if err != nil {
 			_ = tunDev.Close()

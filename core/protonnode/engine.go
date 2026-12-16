@@ -38,6 +38,7 @@ var (
 // the honest model (no hidden multi-instance state).
 type engine struct {
 	pins         certPins
+	sniStats     *sniStatsStore
 	kexLogged    map[string]bool
 	apiGroup     string
 	entryGroup   string
@@ -251,6 +252,8 @@ func Init(cfgDir string) error {
 		}
 	}
 	eng.loadSecurityState()
+	eng.sniStats = newSNIStats(eng.store)
+	eng.sniStats.load()
 	eng.logfOrNil("core: initialized (dir %s)", cfgDir)
 	return nil
 }
